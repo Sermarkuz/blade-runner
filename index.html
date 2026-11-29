@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blade Runner — Archivio OSINT</title>
+<style>
+:root{color-scheme:dark;--bg:#191b1e;--panel:#22252a;--line:#414751;--text:#f0f1f3;--soft:#b8c0cc;--amber:#ffcd79;--blue:#a0d7ff}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}header{border-bottom:1px solid var(--line);padding:1rem 3vw;display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}.brand{font-size:1.45rem;font-weight:750;letter-spacing:-.035em}.status,small,.muted{color:var(--soft)}.shell{display:grid;grid-template-columns:15rem minmax(0,1fr);max-width:1450px;margin:auto}aside{border-right:1px solid var(--line);padding:1.4rem 1rem}nav{display:grid;gap:.35rem}nav button{text-align:left;background:transparent;border-color:transparent}nav [aria-current]{color:var(--amber);border-color:#846a41;background:#372e22}main{padding:1.5rem 3vw;min-width:0}h1,h2,h3{line-height:1.2;margin:.45em 0 .65em}h1{font-size:clamp(1.8rem,4vw,2.65rem);letter-spacing:-.04em}h2{font-size:1.35rem}h3{font-size:1.1rem}p{white-space:pre-wrap}a{color:var(--blue)}button,input,textarea,select{font:inherit;color:inherit;background:#272b31;border:1px solid #59616e;border-radius:.38rem;padding:.45rem .65rem;min-width:0;max-width:100%}button{cursor:pointer}button:hover{border-color:var(--amber)}button[disabled]{opacity:.55;cursor:default}.primary{background:var(--amber);color:#231b11;border-color:var(--amber);font-weight:650}:focus-visible{outline:3px solid var(--blue);outline-offset:3px}label{display:grid;gap:.3rem;margin:.55rem 0}label.check{display:flex;align-items:center;gap:.5rem}input[type=checkbox]{accent-color:var(--amber)}textarea{min-height:5rem;resize:vertical}.actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin:.65rem 0}.card{background:var(--panel);border:1px solid var(--line);border-radius:.6rem;padding:1rem;margin:.8rem 0;min-width:0}.grid,.three{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.three{grid-template-columns:repeat(3,minmax(0,1fr))}.wide{grid-column:1/-1}.pill{display:inline-block;border:1px solid #636c7a;border-radius:1rem;padding:.08rem .5rem;font-size:.85rem;margin:.12rem}.accent{color:var(--amber)}code,time,pre{font-family:ui-monospace,monospace}pre{white-space:pre-wrap}ul{padding-inline-start:1.4rem}dialog{width:min(760px,calc(100% - 2rem));max-height:90vh;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:.7rem;padding:1.25rem}dialog::backdrop{background:#000a}fieldset{border:1px solid var(--line);border-radius:.4rem;margin:.65rem 0;min-width:0}svg{width:100%;display:block}svg a:focus rect{stroke:#fff;stroke-width:3}.notice{background:#3a2d20;color:#ffdfab;padding:.6rem 1rem}.notice:empty{display:none}.report section{margin:1.5rem 0}.report li{margin:.4rem 0}[id^=ref-]{scroll-margin-top:1rem}@media(max-width:760px){.shell{display:block}aside{border-right:0;border-bottom:1px solid var(--line);padding:.5rem}nav{display:flex;flex-wrap:wrap;gap:.15rem}nav button{font-size:.86rem;padding:.3rem .4rem}main{padding:1rem}.grid,.three{grid-template-columns:minmax(0,1fr)}}@media print{body{background:white;color:black}.shell{display:block}header,aside,.notice,dialog,.no-print{display:none!important}main{padding:0}a{color:#000;text-decoration:underline}small,.muted{color:#333}.report section{break-before:auto}.report li{break-inside:avoid}}
+</style>
+</head><body>
+<header><div class="brand">Blade Runner <small> / OSINT</small></div><div id="status" class="status" role="status">Apertura archivio…</div></header>
+<div id="notice" class="notice" role="alert"></div>
+<div class="shell"><aside><nav id="nav" aria-label="Navigazione"></nav></aside><main id="main" tabindex="-1"></main></div>
+<dialog id="modal" aria-labelledby="dialog-title"></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), main=$('main'), modal=$('modal');
+const E=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const now=()=>new Date().toISOString(), uid=()=>crypto.randomUUID?.()??Date.now().toString(36)+Math.random().toString(36).slice(2);
+const when=value=>value?new Date(value).toLocaleString('it-IT'):'—';
+const safe=value=>{try{const u=new URL(value);return /^https?:$/.test(u.protocol)&&!u.username&&!u.password?u.href:''}catch{return ''}};
+const link=(url,label=url)=>safe(url)?'<a href="'+E(safe(url))+'" target="_blank" rel="noopener noreferrer">'+E(label)+'</a>':'';
+const btn=(label,action,id='',primary=false)=>'<button type="button" '+(primary?'class="primary" ':'')+'data-action="'+E(action)+'" data-id="'+E(id)+'">'+E(label)+'</button>';
+const paragraph=text=>text?'<p>'+E(text)+'</p>':'';
+const badge=text=>'<span class="pill">'+E(text)+'</span>';
+const crypt=!!globalThis.crypto?.subtle;
+const A=['A — Completamente affidabile','B — Generalmente affidabile','C — Abbastanza affidabile','D — Poco affidabile','E — Inaffidabile','F — Affidabilità non giudicabile'];
+const C=['1 — Confermata da altre fonti','2 — Probabilmente vera','3 — Possibilmente vera','4 — Dubbia','5 — Improbabile','6 — Credibilità non giudicabile'];
+const roles=['Sostiene','Contraddice','Fornisce contesto'];
+const states=['Da verificare','Confermata','Controversa','Smentita'];
+const sections={cases:'Fascicoli',query:'Ricerca guidata',sources:'Fonti',subjects:'Soggetti',claims:'Affermazioni',hypotheses:'Ipotesi',events:'Cronologia',leads:'Piste',report:'Rapporto',activity:'Attività',data:'Archivio dati',help:'Aiuto'};
+const singular={sources:'fonte',subjects:'soggetto',claims:'affermazione',hypotheses:'ipotesi',events:'evento',leads:'pista',evidence:'elemento di prova',queries:'query'};
+const input=(key,label,type='text',extra={})=>({key,label,type,...extra});
+const choice=(key,label,options,optional=false)=>input(key,label,'select',{options,optional});
+const partDate=(key,label)=>input(key,label,'text',{placeholder:'AAAA, AAAA-MM o AAAA-MM-GG',date:true});
+const schema={
+ case:[input('title','Titolo','text',{required:true}),input('question','Domanda di ricerca','textarea'),input('description','Descrizione','textarea'),input('tags','Tag separati da virgole')],
+ sources:[input('title','Titolo','text',{required:true}),input('url','URL','url'),input('author','Autore o ente'),input('document','Tipo di documento'),partDate('published','Pubblicazione'),input('accessed','Consultazione','date'),choice('origin','Tipo di fonte',['Primaria','Secondaria','Origine incerta']),input('parent','Deriva da','ref',{collection:'sources'}),choice('reliability','Affidabilità Admiralty',A,true),choice('credibility','Credibilità Admiralty',C,true),input('archive','URL copia archiviata','url'),input('quote','Estratto','textarea'),input('notes','Note','textarea'),input('subjects','Soggetti','multi',{collection:'subjects'}),input('hash','Impronta SHA-256','hash')],
+ subjects:[input('title','Nome','text',{required:true}),choice('kind','Tipo',['Persona','Ente','Luogo']),input('role','Ruolo nella vicenda'),input('notes','Note','textarea')],
+ claims:[input('title','Affermazione verificabile','textarea',{required:true}),choice('status','Stato',states),choice('confidence','Confidenza',['Bassa','Media','Alta'],true),input('reason','Motivazione','textarea'),input('doubts','Dubbi aperti','textarea'),input('subjects','Soggetti','multi',{collection:'subjects'}),input('links','Fonti per ruolo','roles')],
+ hypotheses:[input('title','Ipotesi','text',{required:true}),input('notes','Note','textarea')],
+ evidence:[input('title','Elemento di prova','text',{required:true}),input('source','Fonte','ref',{collection:'sources'}),input('claim','Affermazione','ref',{collection:'claims'}),input('notes','Note','textarea')],
+ events:[input('title','Evento','text',{required:true}),partDate('date','Data dell’evento'),partDate('published','Data di pubblicazione'),input('accessed','Data di consultazione','date'),choice('status','Stato',['Avvenuto','Annunciato','Incerto']),input('sources','Fonti','multi',{collection:'sources'}),input('subjects','Soggetti','multi',{collection:'subjects'}),input('notes','Note','textarea')],
+ leads:[input('title','Pista da seguire','text',{required:true}),choice('status','Stato',['Aperta','In corso','Chiusa']),input('claim','Affermazione','ref',{collection:'claims'}),input('source','Fonte','ref',{collection:'sources'}),input('notes','Note','textarea')],
+ queries:[input('keywords','Parole chiave'),input('exact','Frase esatta'),input('exclude','Parole da escludere'),input('domain','Dominio'),input('filetype','Tipo di file'),input('title','Parola nel titolo'),input('from','Dal','date'),input('to','Al','date')]
+};
+const collections=Object.keys(schema).filter(k=>k!=='case');
+const format='blade-runner.archivio', storageKey='blade-runner-v2';
+const reportParts={assessment:'Affermazioni',hypothesis:'Ipotesi ed elementi di prova',open:'Piste e dubbi',timeline:'Cronologia',method:'Nota metodologica',bibliography:'Fonti'};
+let revision=0;
+let data={cases:[],last:''}, page='cases', active='', undo=null, db=null, storageWarning=false, saveQueue=Promise.resolve(), dialogSubmit=null, dirty=false, filterSubject='', queryDraft={}, reportOptions=new Set(Object.keys(reportParts));
+const current=()=>data.cases.find(c=>c.id===active);
+const find=(c,group,id)=>c[group].find(item=>item.id===id);
+const rowId=(group,id)=>'item-'+group+'-'+id;
+const titleOf=(c,group,id)=>find(c,group,id)?.title??'';
+const dateOK=value=>{if(!/^\d{4}(-\d{2}(-\d{2})?)?$/.test(value)||value.startsWith('0000'))return false;const full=value.length===4?value+'-01-01':value.length===7?value+'-01':value;const d=new Date(full+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===full};
+function initiateDB(){
+ return new Promise((resolve,reject)=>{const req=indexedDB.open(storageKey,1);req.onupgradeneeded=()=>req.result.createObjectStore('state');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(new Error('IndexedDB bloccato'))});
+}
+function dbGet(){return new Promise((resolve,reject)=>{const req=db.transaction('state').objectStore('state').get('archive');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
+function dbPut(record){return new Promise((resolve,reject)=>{const tx=db.transaction('state','readwrite');tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error);tx.objectStore('state').put(record,'archive')})}
+function message(text){$('notice').textContent=text}
+function persist(){
+ const record={data:structuredClone(data),at:now()}, version=++revision; dirty=true;
+ saveQueue=saveQueue.then(async()=>{
+  try{
+   if(db){try{await dbPut(record)}catch{db=null;localStorage.setItem(storageKey,JSON.stringify(record))}}
+   else localStorage.setItem(storageKey,JSON.stringify(record));
+   storageWarning=false;dirty=version!==revision;$('status').textContent='Salvato '+when(record.at)+(db?' · IndexedDB':' · localStorage');
+  }catch{storageWarning=true;$('status').innerHTML='Salvataggio fallito · lavoro in memoria '+btn('Esporta subito','emergency')}
+ });
+ return saveQueue;
+}
+function log(c,text){c.updated=now();c.activity.unshift({at:c.updated,text})}
+function change(c,text){log(c,text);persist()}
+function makeCase(values){return {id:uid(),...values,archived:false,updated:now(),summary:'',method:'',activity:[],matrix:{},...Object.fromEntries(collections.map(k=>[k,[]]))}}
+function formTitle(name,body,onSubmit,label='Salva'){
+ dialogSubmit=onSubmit;
+ modal.innerHTML='<form id="editor"><h2 id="dialog-title">'+E(name)+'</h2><div id="dialog-error" class="accent" role="alert"></div>'+body+'<div class="actions"><button class="primary" type="submit">'+E(label)+'</button>'+btn('Annulla','cancel')+'</div></form>';
+ if(!modal.open)modal.showModal();
+}
+function fail(text){$('dialog-error').textContent=text}
+modal.addEventListener('submit',async event=>{
+ event.preventDefault();const submit=event.submitter;submit.disabled=true;
+ try{await dialogSubmit(new FormData(event.target),event.target)}catch(error){fail(error.message||'Operazione non riuscita')}finally{submit.disabled=false}
+});
+const close=()=>modal.close();
+function confirmAction(title,text,run){formTitle(title,paragraph(text),()=>{close();run()},'Conferma')}
+function options(items,selected){return items.map(([value,label])=>'<option value="'+E(value)+'"'+(value===selected?' selected':'')+'>'+E(label)+'</option>').join('')}
+function boxes(name,items,selected=[]){return items.length?items.map(item=>'<label class="check"><input type="checkbox" name="'+E(name)+'" value="'+E(item.id)+'" '+(selected.includes(item.id)?'checked':'')+'>'+E(item.title)+'</label>').join(''):'<small>Nessuna voce disponibile.</small>'}
+function control(f,record,c){
+ const value=record[f.key]??'', name=' name="'+f.key+'"', req=f.required?' required':'';
+ const readable='<span>'+E(f.label)+'</span>';
+ const items=f.collection?c[f.collection].filter(item=>item.id!==record.id):[];
+ if(f.type==='multi')return '<fieldset class="wide"><legend>'+E(f.label)+'</legend>'+boxes(f.key,items,value||[])+'</fieldset>';
+ if(f.type==='roles')return '<fieldset class="wide"><legend>Fonti per ruolo</legend><div class="three">'+roles.map((role,i)=>'<div><strong>'+role+'</strong>'+boxes('role'+i,c.sources,(value||[]).filter(v=>v.role===role).map(v=>v.source))+'</div>').join('')+'</div></fieldset>';
+ if(f.type==='hash'){
+  return '<fieldset class="wide"><legend>'+f.label+'</legend>'+hashText(value)+'<label><span>File da verificare</span><input name="hashFile" type="file" '+(!crypt?'disabled':'')+'></label>'+(value?'<label class="check"><input type="checkbox" name="clearHash">Rimuovi impronta esistente</label>':'')+(!crypt?'<small>'+cryptoReason+'</small>':'<small>Il file viene letto in memoria per il calcolo, poi viene conservata solo la scheda dell’impronta.</small>')+'</fieldset>';
+ }
+ let field;
+ if(f.type==='textarea')field='<textarea'+name+req+'>'+E(value)+'</textarea>';
+ else if(f.type==='ref'||f.type==='select'){
+  const choices=f.type==='ref'?[['','—'],...items.map(x=>[x.id,x.title])]:[...(f.optional?[['','Non valutata']]:[]),...f.options.map(x=>[x,x])];
+  field='<select'+name+'>'+options(choices,value)+'</select>';
+ }else field='<input type="'+f.type+'"'+name+req+' value="'+E(value)+'" placeholder="'+E(f.placeholder||'')+'">';
+ return '<label '+(f.type==='textarea'?'class="wide"':'')+'>'+readable+field+'</label>';
+}
+function fields(group,record,c){return '<div class="grid">'+schema[group].map(f=>control(f,record,c)).join('')+'</div>'}
+function readFields(group,fd){
+ const result={};
+ for(const f of schema[group]){
+  if(f.type==='hash')continue;
+  if(f.type==='multi'){result[f.key]=fd.getAll(f.key);continue}
+  if(f.type==='roles'){result[f.key]=roles.flatMap((role,i)=>fd.getAll('role'+i).map(source=>({source,role})));continue}
+  const value=String(fd.get(f.key)??'').trim();
+  if(f.required&&!value)throw Error('Compila il campo '+f.label+'.');
+  if(value&&(f.date||f.type==='date')&&!dateOK(value))throw Error('Data non valida nel campo '+f.label+'.');
+  if(value&&f.type==='url'&&!safe(value))throw Error('Inserisci un URL HTTP o HTTPS valido nel campo '+f.label+'.');
+  result[f.key]=value;
+ }
+ return result;
+}
+const cryptoReason='Web Crypto non è disponibile in questo browser o contesto. Cifratura e nuove impronte sono disattivate.';
+const hashText=h=>h?'<p><code>'+E(h.digest)+'</code><br>'+E(h.name)+' · '+E(h.size)+' byte · <time>'+E(when(h.at))+'</time></p>':'';
+function normalizedURL(value){const u=new URL(safe(value));u.hash='';return u.href}
+function archiveLinks(url){
+ if(!safe(url))return '';
+ const address=safe(url).split('#')[0], encoded=encodeURIComponent(address);
+ return '<div class="actions">'+link('https://web.archive.org/web/*/'+address,'Wayback · Cerca')+link('https://web.archive.org/save/'+address,'Wayback · Salva')+link('https://archive.today/'+address,'archive.today · Cerca')+link('https://archive.today/?run=1&url='+encoded,'archive.today · Salva')+'</div>';
+}
+function editCase(c){
+ formTitle(c?'Modifica fascicolo':'Nuovo fascicolo',fields('case',c||{},c),fd=>{
+  const values=readFields('case',fd);
+  if(c){Object.assign(c,values);change(c,'Dati del fascicolo aggiornati');close();render();return}
+  const created=makeCase(values);data.cases.push(created);log(created,'Fascicolo creato');close();openCase(created.id,'cases');
+ });
+}
+function editItem(group,id){
+ const c=current(), old=find(c,group,id), base=old||{};
+ formTitle((old?'Modifica ':'Aggiungi ')+singular[group],fields(group,base,c),async fd=>{
+  const values=readFields(group,fd);
+  if(group==='sources'){
+   if(values.url){
+    const duplicate=c.sources.find(s=>s.id!==id&&safe(s.url)&&normalizedURL(s.url)===normalizedURL(values.url));
+    if(duplicate){$('dialog-error').innerHTML='Questo URL è già registrato. '+btn('Apri fonte esistente','jump','sources|'+duplicate.id);return}
+   }
+   let parent=values.parent;
+   while(parent){if(parent===id)throw Error('Questa derivazione creerebbe un ciclo.');parent=find(c,'sources',parent)?.parent}
+   const file=fd.get('hashFile');values.hash=fd.has('clearHash')?null:base.hash??null;
+   if(crypt&&file?.name){
+    const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+    values.hash={digest:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join(''),name:file.name,size:file.size,at:now(),modified:new Date(file.lastModified).toISOString()};
+   }
+  }
+  if(old)Object.assign(old,values);else c[group].push({id:uid(),...values});
+  change(c,(old?'Modificata voce':'Aggiunta voce')+' ('+singular[group]+'): '+values.title);close();render();
+ });
+}
+function snapshotDelete(c,group,item){
+ const patches=[];
+ const update=(obj,key,value)=>{patches.push([obj,key,obj[key],value]);obj[key]=value};
+ const applyRefs=(targetGroup,key,multi=false)=>{
+  for(const row of c[targetGroup]){
+   if(multi&&row[key].includes(item.id))update(row,key,row[key].filter(id=>id!==item.id));
+   if(!multi&&row[key]===item.id)update(row,key,'');
+  }
+ };
+ if(group==='sources'){
+  for(const name of ['evidence','leads'])applyRefs(name,'source');
+  applyRefs('sources','parent');applyRefs('events','sources',true);
+  for(const row of c.claims)if(row.links.some(x=>x.source===item.id))update(row,'links',row.links.filter(x=>x.source!==item.id));
+ }
+ if(group==='subjects')for(const name of ['sources','claims','events'])applyRefs(name,'subjects',true);
+ if(group==='claims')for(const name of ['leads','evidence'])applyRefs(name,'claim');
+ for(const key of Object.keys(c.matrix)){
+  const [evidence,hypothesis]=key.split('|');
+  if(group==='evidence'&&evidence===item.id||group==='hypotheses'&&hypothesis===item.id){update(c.matrix,key,undefined);delete c.matrix[key]}
+ }
+ const index=c[group].indexOf(item);c[group].splice(index,1);
+ undo=()=>{c[group].splice(index,0,item);for(const [obj,key,previous,after] of patches)if(obj[key]===after)obj[key]=previous;change(c,'Ripristinata voce: '+item.title)};
+ change(c,'Eliminata voce: '+item.title);
+}
+function openCase(id,view){active=id;data.last=id;page=view;filterSubject='';queryDraft={};persist();render(true)}
+function go(view,focus=true){page=view;render(focus)}
+function jump(group,id){if(modal.open)close();if(group==='events')filterSubject='';go(group==='evidence'?'hypotheses':group,false);const node=$(rowId(group,id));if(node){node.scrollIntoView({block:'center'});node.focus()}}
+function refs(c,group,ids){return ids.map(id=>{const title=titleOf(c,group,id);return title?'<a href="#'+E(rowId(group,id))+'" data-action="jump" data-id="'+E(group+'|'+id)+'">'+E(title)+'</a>':''}).filter(Boolean).join(' · ')}
+function root(c,id){let item=find(c,'sources',id);while(item?.parent&&find(c,'sources',item.parent))item=find(c,'sources',item.parent);return item}
+function independent(c,links){
+ const roots=new Set(links.map(x=>root(c,x.source)).filter(s=>s?.origin==='Primaria').map(s=>s.id));
+ return roots.size;
+}
+function card(group,item,body){
+ return '<article class="card" tabindex="-1" id="'+E(rowId(group,item.id))+'"><h2>'+E(item.title)+'</h2>'+body+'<div class="actions">'+btn('Modifica','edit',group+'|'+item.id)+btn('Elimina','delete',group+'|'+item.id)+'</div></article>';
+}
+function renderCases(c){
+ const last=data.cases.find(x=>x.id===data.last);
+ const list=[...data.cases].sort((a,b)=>b.updated.localeCompare(a.updated));
+ const display=(archived)=>list.filter(x=>x.archived===archived).map(x=>'<article class="card"><h2>'+E(x.title)+'</h2>'+paragraph(x.question)+paragraph(x.description)+x.tags.split(',').filter(t=>t.trim()).map(t=>badge(t.trim())).join('')+'<p class="muted">Aggiornato <time>'+E(when(x.updated))+'</time></p><div class="actions">'+btn('Apri','open',x.id,true)+btn('Modifica / rinomina','case-edit',x.id)+btn('Duplica','case-copy',x.id)+btn(x.archived?'Riapri':'Archivia','case-archive',x.id)+btn('Elimina','case-delete',x.id)+'</div></article>').join('');
+ return '<h1>Fascicoli</h1><div class="actions">'+btn('Nuovo fascicolo','case-new','',true)+(last?btn('Riprendi '+last.title,'resume',last.id):'')+btn('Carica esempio fittizio','demo')+'</div>'+(c?'<p>Fascicolo corrente <strong>'+E(c.title)+'</strong></p>':'')+'<label>Ricerca interna<input id="search" type="search" placeholder="Fonti, affermazioni, eventi e note"></label><div id="search-results" aria-live="polite"></div><h2>Recenti</h2>'+(display(false)||'<p class="muted">Nessun fascicolo attivo.</p>')+(list.some(x=>x.archived)?'<h2>Archiviati</h2>'+display(true):'');
+}
+function graph(c){
+ if(!c.sources.length)return '';
+ const sources=[...c.sources].sort((a,b)=>Number(!!a.parent)-Number(!!b.parent)), y=new Map(sources.map((s,i)=>[s.id,30+i*45]));
+ const lines=sources.filter(s=>y.has(s.parent)).map(s=>'<a href="#'+E(rowId('sources',s.parent))+'" data-action="jump" data-id="sources|'+E(s.parent)+'" tabindex="0" aria-label="'+E(s.title+' deriva da '+titleOf(c,'sources',s.parent))+'"><title>'+E(s.title+' deriva da '+titleOf(c,'sources',s.parent))+'</title><path d="M 360 '+y.get(s.id)+' H 387 V '+y.get(s.parent)+' H 360" fill="none" stroke="#a0d7ff" stroke-width="2" marker-end="url(#arrow)"/></a>').join('');
+ const nodes=sources.map(s=>'<a href="#'+E(rowId('sources',s.id))+'" data-action="jump" data-id="sources|'+E(s.id)+'" tabindex="0" aria-label="'+E(s.title+(s.parent?'':' — origine registrata'))+'"><title>'+E(s.title)+'</title><rect x="8" y="'+(y.get(s.id)-15)+'" width="350" height="30" rx="4" fill="'+(s.parent?'#2b3037':'#453621')+'" stroke="'+(s.parent?'#67717e':'#ffcd79')+'"/><text x="17" y="'+(y.get(s.id)+4)+'" fill="#f0f1f3" font-size="12">'+E((s.parent?'':'Origine · ')+(s.title.length>40?s.title.slice(0,39)+'…':s.title))+'</text></a>').join('');
+ return '<details class="card"><summary>Mappa delle derivazioni</summary><p class="muted">Le frecce puntano alla fonte da cui deriva la voce.</p><svg viewBox="0 0 400 '+(sources.length*45+10)+'" aria-label="Mappa delle derivazioni"><defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#a0d7ff"/></marker></defs>'+lines+nodes+'<'+'/svg></details>';
+}
+function sourceBody(c,s){
+ return badge(s.origin)+badge(s.reliability||'Affidabilità non valutata')+badge(s.credibility||'Credibilità non valutata')+paragraph([s.author,s.document].filter(Boolean).join(' · '))+
+ '<p>'+[s.published?'Pubblicazione '+s.published:'',s.accessed?'Consultazione '+s.accessed:''].filter(Boolean).map(E).join(' · ')+'</p>'+
+ (s.parent?'<p>Deriva da '+refs(c,'sources',[s.parent])+'</p>':'')+paragraph(s.quote)+paragraph(s.notes)+hashText(s.hash)+
+ (s.subjects.length?'<p>Soggetti · '+refs(c,'subjects',s.subjects)+'</p>':'')+'<div class="actions">'+link(s.url)+link(s.archive,'Copia archiviata')+'</div>'+archiveLinks(s.url);
+}
+function subjectBody(c,s){
+ return badge(s.kind)+paragraph(s.role)+paragraph(s.notes)+['sources','claims','events'].map(k=>'<p>'+sections[k]+' · '+(refs(c,k,c[k].filter(x=>x.subjects.includes(s.id)).map(x=>x.id))||'—')+'</p>').join('');
+}
+function claimBody(c,a){
+ const inconsistencies=[];
+ if(a.status==='Confermata'&&!a.links.some(x=>x.role===roles[0]))inconsistencies.push('Manca una fonte a sostegno.');
+ if(a.status==='Smentita'&&!a.links.some(x=>x.role===roles[1]))inconsistencies.push('Manca una fonte contraria.');
+ if(a.status==='Controversa'&&!roles.slice(0,2).every(role=>a.links.some(x=>x.role===role)))inconsistencies.push('Uno dei due ruoli probatori è vuoto.');
+ if(a.links.some(x=>a.links.some(y=>x.source===y.source&&x.role!==y.role)))inconsistencies.push('Una stessa fonte compare in più ruoli.');
+ if(a.links.some(x=>x.role===roles[0]&&a.links.some(y=>y.role===roles[1]&&root(c,x.source)?.id===root(c,y.source)?.id)))inconsistencies.push('Sostegno e contraddizione risalgono anche alla stessa origine.');
+ return badge(a.status)+badge('Confidenza '+(a.confidence||'non assegnata'))+paragraph(a.reason)+(a.doubts?'<p><strong>Dubbi aperti</strong> · '+E(a.doubts)+'</p>':'')+
+ '<p>Origini indipendenti documentate <strong>'+independent(c,a.links)+'</strong> <small>(fonti primarie distinte nella catena registrata)</small></p>'+
+ (inconsistencies.length?'<p class="accent">'+E(inconsistencies.join(' '))+'</p>':'')+
+ '<div class="three">'+roles.map(role=>'<div class="card"><strong>'+role+'</strong><ul>'+a.links.filter(x=>x.role===role).map(x=>{const s=find(c,'sources',x.source),r=root(c,x.source);return '<li>'+refs(c,'sources',[x.source])+(r&&r.id!==x.source?'<br><small>Origine · '+refs(c,'sources',[r.id])+'</small>':'')+(s?'<br><small>'+E(s.reliability||'Affidabilità non valutata')+' / '+E(s.credibility||'Credibilità non valutata')+'</small>':'')+'</li>'}).join('')+'</ul></div>').join('')+'</div>'+
+ (a.subjects.length?'<p>Soggetti · '+refs(c,'subjects',a.subjects)+'</p>':'');
+}
+function eventBody(c,e){
+ return badge(e.status)+'<p>Evento <time>'+E(e.date||'senza data')+'</time> · Pubblicazione <time>'+E(e.published||'—')+'</time> · Consultazione <time>'+E(e.accessed||'—')+'</time></p>'+
+ paragraph(e.notes)+'<p>Fonti · '+(refs(c,'sources',e.sources)||'—')+'<br>Soggetti · '+(refs(c,'subjects',e.subjects)||'—')+'</p>';
+}
+function leadBody(c,l){return badge(l.status)+paragraph(l.notes)+'<div>'+refs(c,'claims',[l.claim])+' '+refs(c,'sources',[l.source])+'</div>'}
+const matrixOptions=['','Coerente','Incoerente','Neutro'];
+function scores(c){
+ const counts=c.hypotheses.map(h=>({h,n:c.evidence.filter(e=>c.matrix[e.id+'|'+h.id]==='Incoerente').length,filled:c.evidence.filter(e=>c.matrix[e.id+'|'+h.id]).length}));
+ const comparable=c.evidence.length>0&&counts.length>1&&counts.every(s=>s.filled===c.evidence.length);
+ const min=Math.min(...counts.map(s=>s.n));
+ return counts.map(s=>({...s,best:comparable&&s.n===min}));
+}
+function renderHypotheses(c){
+ const results=scores(c);
+ return '<div class="actions">'+btn('Aggiungi ipotesi','edit','hypotheses',true)+btn('Aggiungi elemento di prova','edit','evidence')+'</div>'+
+ results.map(({h,n,filled,best})=>card('hypotheses',h,paragraph(h.notes)+badge(n+' incoerenti · '+filled+'/'+c.evidence.length+' valutati')+(best?badge('Minimo di incoerenze'):''))).join('')+
+ '<h2>Matrice delle ipotesi</h2><p class="muted">A matrice completa, il minimo di incoerenze orienta il ragionamento. Anche più ipotesi possono ottenere lo stesso minimo.</p>'+
+ c.evidence.map(e=>card('evidence',e,paragraph(e.notes)+'<div>'+refs(c,'sources',[e.source])+' '+refs(c,'claims',[e.claim])+'</div><div class="grid">'+c.hypotheses.map(h=>'<label>'+E(h.title)+'<select data-matrix="'+E(e.id+'|'+h.id)+'">'+options(matrixOptions.map(x=>[x,x||'Da valutare']),c.matrix[e.id+'|'+h.id]||'')+'</select></label>').join('')+'</div>')).join('');
+}
+const engines={
+ google:'Google',bing:'Bing',ddg:'DuckDuckGo',news:'Google News',scholar:'Google Scholar'
+};
+function searchLinks(q){
+ const quoted=t=>'"'+t.replace(/"/g,'”')+'"';
+ const excluded=(q.exclude||'').match(/"[^"]+"|[^\s]+/g)||[];
+ const base=[q.keywords,q.exact&&quoted(q.exact),...excluded.map(x=>'-'+x)].filter(Boolean);
+ const domain=q.domain&&'site:'+q.domain, file=q.filetype&&'filetype:'+q.filetype.replace(/^\./,'');
+ const titles=(q.title||'').split(/\s+/).filter(Boolean).map(t=>'intitle:'+t);
+ const dates=[q.from&&'after:'+q.from,q.to&&'before:'+q.to].filter(Boolean);
+ const build=(host,parts,param='q',extra={})=>{const query=parts.filter(Boolean).join(' ');return {query,url:host+'?'+new URLSearchParams({[param]:query,...extra})}};
+ const newsExtra={hl:'it',gl:'IT',ceid:'IT:it'};
+ const scholarExtra={hl:'it'};
+ if(q.from)scholarExtra.as_ylo=q.from.slice(0,4);
+ if(q.to)scholarExtra.as_yhi=q.to.slice(0,4);
+ const day=d=>Math.floor(Date.parse(d+'T00:00:00Z')/86400000);
+ const bingExtra=q.from&&q.to?{filters:'ex1:"ez5_'+day(q.from)+'_'+day(q.to)+'"'}:{};
+ const days=q.from||q.to?{df:(q.from||'1900-01-01')+'..'+(q.to||now().slice(0,10))}:{};
+ return {
+  google:build('https://www.google.com/search',[...base,domain,file,...titles,...dates]),
+  bing:build('https://www.bing.com/search',[...base,domain,file,...titles],'q',bingExtra),
+  ddg:build('https://duckduckgo.com/',[...base,domain,file,...titles],'q',days),
+  news:build('https://news.google.com/search',[...base,domain,...dates],'q',newsExtra),
+  scholar:build('https://scholar.google.com/scholar',[...base,domain,...titles],'q',scholarExtra)
+ };
+}
+function queryPreview(q,history=false){
+ const urls=searchLinks(q);
+ return Object.entries(urls).map(([key,value])=>'<div class="card"><strong>'+engines[key]+'</strong><p><code>'+E(value.query||'—')+'</code></p>'+(history?link(value.url,'Rilancia '+engines[key]):link(value.url,'Apri '+engines[key]).replace('<a ','<a data-engine="'+key+'" '))+'</div>').join('');
+}
+function renderQuery(c){
+ return '<p class="muted">Le date in Scholar sono applicate per anno. Bing applica le date quando entrambi gli estremi sono presenti. News usa dominio e date. Il tipo di file è applicato in Google, Bing e DuckDuckGo.</p>'+
+ '<form id="query-form">'+fields('queries',queryDraft,c)+'<button class="primary">Salva query</button></form><h2>Anteprima per motore</h2><div id="query-preview" class="grid">'+queryPreview(queryDraft)+'</div>'+
+ '<h2>Query registrate</h2>'+c.queries.map(q=>'<article class="card"><details><summary><time>'+E(when(q.at))+'</time> · '+E(q.engine?engines[q.engine]:'Query salvata')+' · '+E(q.keywords||q.exact||q.domain||q.title||'Ricerca con filtri')+'</summary><div class="grid">'+queryPreview(q,true)+'</div></details></article>').join('');
+}
+function queryValues(){
+ const q=readFields('queries',new FormData($('query-form')));
+ if(q.from&&q.to&&q.from>q.to)throw Error('La data iniziale supera la data finale.');
+ if(!Object.values(q).some(Boolean))throw Error('Inserisci almeno un criterio di ricerca.');
+ return q;
+}
+function recordQuery(engine=''){
+ const c=current(),q=queryValues();c.queries.unshift({id:uid(),...q,at:now(),engine});change(c,'Query registrata'+(engine?' · '+engines[engine]:''));queryDraft=q;
+}
+function reportModel(c){
+ const numbering=new Map(c.sources.map((s,i)=>[s.id,i+1]));
+ const ref=id=>numbering.has(id)?{ref:numbering.get(id)}:'';
+ const refsFor=ids=>ids.flatMap(id=>ref(id)?[' ',ref(id)]:[]);
+ const item=(...parts)=>({parts});
+ const score=scores(c);
+ return {
+  assessment:c.claims.map(a=>item(a.title,' — ',a.status,' · Confidenza ',a.confidence||'non assegnata',a.reason?'\nMotivazione — '+a.reason:'',a.doubts?'\nDubbi aperti — '+a.doubts:'','\nOrigini indipendenti documentate — '+independent(c,a.links),...roles.flatMap(role=>a.links.filter(x=>x.role===role).flatMap(x=>['\n'+role+' ',ref(x.source),...(root(c,x.source)?.id!==x.source?[' · origine ',ref(root(c,x.source)?.id)]:[])])))),
+  hypothesis:[...score.map(({h,n,filled,best})=>item(h.title,' — '+n+' incoerenti · '+filled+'/'+c.evidence.length+' valutati',best?' · Minimo di incoerenze':'',h.notes?'\n'+h.notes:'')),...c.evidence.map(e=>item(e.title,...refsFor([e.source]),e.claim?' · '+titleOf(c,'claims',e.claim):'',...c.hypotheses.map(h=>'\n'+h.title+' — '+(c.matrix[e.id+'|'+h.id]||'Da valutare'))))],
+  open:[...c.leads.filter(l=>l.status!=='Chiusa').map(l=>item(l.title,' — ',l.status,l.notes?' · '+l.notes:'',l.claim?' · '+titleOf(c,'claims',l.claim):'',...refsFor([l.source]))),...(!reportOptions.has('assessment')?c.claims.filter(a=>a.doubts).map(a=>item(a.title,' — ',a.doubts)):[])],
+  timeline:[...c.events].sort(eventOrder).map(e=>item(e.date||'Senza data',' — ',e.title,' · ',e.status,e.published?' · Pubblicazione '+e.published:'',e.accessed?' · Consultazione '+e.accessed:'',...refsFor(e.sources),e.notes?'\n'+e.notes:'')),
+  method:c.queries.map(q=>item(when(q.at)+' — '+(engines[q.engine]||'Query salvata'),...Object.entries(searchLinks(q)).filter(([key])=>!q.engine||q.engine===key).flatMap(([key,entry])=>['\n'+engines[key]+' · '+entry.query+' · ',{url:entry.url}]))),
+  bibliography:c.sources.map(s=>({...item(s.title,' — ',s.origin,s.author?' · '+s.author:'',s.document?' · '+s.document:'','\n'+(s.reliability||'Affidabilità non valutata')+' / '+(s.credibility||'Credibilità non valutata'),s.published?'\nPubblicazione '+s.published:'',s.accessed?' · Consultazione '+s.accessed:'',s.url?'\nURL originale ':'',s.url?{url:s.url}:'',s.archive?'\nCopia archiviata ':'',s.archive?{url:s.archive}:'',s.parent?'\nDeriva da ':'',ref(s.parent),s.hash?'\nSHA-256 '+s.hash.digest+' · '+s.hash.name+' · '+s.hash.size+' byte · '+when(s.hash.at):''),number:numbering.get(s.id)}))
+ };
+}
+function reportHTML(c){
+ const model=reportModel(c);
+ const reference=p=>reportOptions.has('bibliography')?'<a href="#ref-'+p.ref+'">['+p.ref+']</a>':'<a href="#'+E(rowId('sources',c.sources[p.ref-1].id))+'" data-action="jump" data-id="'+E('sources|'+c.sources[p.ref-1].id)+'">['+p.ref+']</a>';
+ const renderParts=parts=>parts.map(p=>p?.ref?reference(p):p?.url?link(p.url):E(p)).join('');
+ return '<article class="report"><h1>'+E(c.title)+'</h1>'+paragraph(c.question)+'<section><h2>Sintesi dell’analista</h2>'+paragraph(c.summary||'—')+'</section>'+
+ Object.entries(reportParts).filter(([key])=>reportOptions.has(key)).map(([key,label])=>{
+  const tag=key==='bibliography'?'ol':'ul';
+  return '<section><h2>'+label+'</h2>'+(key==='method'?paragraph(c.method):'')+(key==='hypothesis'?'<p>Il minimo di incoerenze è un aiuto al ragionamento. Il giudizio resta all’analista.</p>':'')+
+  (model[key].length?'<'+tag+'>'+model[key].map(x=>'<li '+(x.number?'id="ref-'+x.number+'" tabindex="-1"':'')+' style="white-space:pre-wrap">'+renderParts(x.parts)+'</li>').join('')+'</'+tag+'>':'<p>—</p>')+'</section>';
+ }).join('')+'</article>';
+}
+function reportText(c,md){
+ const escape=x=>md?String(x).replace(/[\\`*_{}\[\]<>#|~]/g,'\\$&'):String(x);
+ const model=reportModel(c);
+ const head=t=>(md?'## ':'')+escape(t);
+ const renderParts=parts=>parts.map(p=>p?.ref?(md&&reportOptions.has('bibliography')?'[['+p.ref+']](#fonte-'+p.ref+')':'['+p.ref+']'):p?.url?(md?'<'+safe(p.url).replace(/>/g,'%3E')+'>':p.url):escape(p)).join('');
+ return [(md?'# ':'')+escape(c.title),escape(c.question),head('Sintesi dell’analista'),escape(c.summary||'—'),...Object.entries(reportParts).filter(([key])=>reportOptions.has(key)).flatMap(([key,label])=>[
+  head(label),...(key==='method'&&c.method?[escape(c.method)]:[]),...(key==='hypothesis'?['Il minimo di incoerenze è un aiuto al ragionamento. Il giudizio resta all’analista.']:[]),
+  model[key].map(x=>(x.number&&md?'<a id="fonte-'+x.number+'"></a>\n':'')+(x.number?x.number+'. ':'- ')+renderParts(x.parts).replace(/\n/g,'\n  ')).join('\n')||'—'
+ ])].join('\n\n')+'\n';
+}
+function renderReport(c){
+ return '<div class="no-print"><h1>Rapporto</h1><div class="actions">'+btn('Modifica sintesi e metodo','report-edit')+btn('Esporta testo','report-txt')+btn('Esporta Markdown','report-md')+btn('Stampa / PDF','print','',true)+'</div><fieldset><legend>Sezioni da includere</legend><div class="grid">'+Object.entries(reportParts).map(([k,name])=>'<label class="check"><input type="checkbox" data-report="'+k+'" '+(reportOptions.has(k)?'checked':'')+'>'+name+'</label>').join('')+'</div></fieldset></div><div id="report-preview">'+reportHTML(c)+'</div>';
+}
+const eventOrder=(a,b)=>(a.date||'9999-99-99').localeCompare(b.date||'9999-99-99')||a.title.localeCompare(b.title,'it');
+function renderEvents(c){
+ const events=c.events.filter(e=>!filterSubject||e.subjects.includes(filterSubject)).sort(eventOrder);
+ return '<label>Filtra per soggetto<select id="event-filter">'+options([['','Tutti'],...c.subjects.map(s=>[s.id,s.title])],filterSubject)+'</select></label>'+
+ events.filter(e=>e.date).map(e=>card('events',e,eventBody(c,e))).join('')+
+ (events.some(e=>!e.date)?'<h2>Eventi senza data</h2>'+events.filter(e=>!e.date).map(e=>card('events',e,eventBody(c,e))).join(''):'');
+}
+function renderActivity(c){
+ return btn('Esporta registro','export-activity')+'<ol>'+c.activity.map(a=>'<li><time>'+E(when(a.at))+'</time> · '+E(a.text)+'</li>').join('')+'</ol>';
+}
+function renderData(c){
+ return '<h1>Archivio dati</h1><div class="actions">'+btn('Esporta archivio JSON','export','all',true)+(c?btn('Esporta fascicolo JSON','export','case'):'')+btn('Importa JSON','import')+'</div>'+
+ '<p>I fascicoli sono salvati nel browser. Il backup JSON permette di trasferirli tra browser e dispositivi.</p>'+(!crypt?paragraph(cryptoReason):'');
+}
+function renderHelp(){
+ return '<h1>Aiuto</h1><div class="card"><h2>Comandi da tastiera</h2><ul><li><kbd>Tab</kbd> e <kbd>Maiusc</kbd> + <kbd>Tab</kbd> per spostarti tra i comandi.</li><li><kbd>Alt</kbd> + <kbd>1</kbd> per aprire i fascicoli.</li><li><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> per cercare nell’archivio.</li><li><kbd>Alt</kbd> + <kbd>?</kbd> per aprire l’aiuto.</li><li><kbd>Esc</kbd> per chiudere una finestra di modifica.</li></ul></div><div class="card"><h2>Lavorare con le fonti</h2><p>Registra la relazione «Deriva da» quando una fonte riprende un’altra voce. Le origini indipendenti contano solo le fonti primarie distinte in fondo alle catene registrate. Affidabilità e credibilità Admiralty sono due giudizi distinti.</p><p>L’app funziona offline. L’apertura dei collegamenti esterni richiede la rete. Il backup cifrato protegge il file esportato. I fascicoli presenti nel browser restano nel suo spazio di archiviazione.</p><p>Importazione v1: intestazione blade-runner.archivio, proprietà cases o fascicoli. I campi omessi vengono inizializzati durante la conversione.</p></div>';
+}
+function render(focus=false){
+ const c=current(), free=['cases','data','help'];
+ if(!c&&!free.includes(page))page='cases';
+ $('nav').innerHTML=Object.entries(sections).filter(([key])=>c||free.includes(key)).map(([key,name])=>'<button type="button" data-action="go" data-id="'+key+'" '+(page===key?'aria-current="page"':'')+'>'+name+'</button>').join('');
+ let body='';
+ if(page==='cases')body=renderCases(c);
+ else if(page==='data')body=renderData(c);
+ else if(page==='help')body=renderHelp();
+ else{
+  const title='<div class="no-print"><small>'+E(c.title)+(c.archived?' · Archiviato':'')+'</small><h1>'+sections[page]+'</h1></div>';
+  const bodies={sources:sourceBody,subjects:subjectBody,claims:claimBody,leads:leadBody};
+  if(page==='report')body=renderReport(c);
+  else if(page==='query')body=title+renderQuery(c);
+  else if(page==='hypotheses')body=title+renderHypotheses(c);
+  else if(page==='activity')body=title+renderActivity(c);
+  else{
+   body=title+btn('Aggiungi '+singular[page],'edit',page,true);
+   if(page==='events')body+=renderEvents(c);
+   else body+=(page==='sources'?graph(c):'')+c[page].map(item=>card(page,item,bodies[page](c,item))).join('');
+   if(!c[page].length)body+='<p class="muted">Nessuna voce registrata.</p>';
+  }
+ }
+ main.innerHTML=(undo?'<div class="actions no-print">'+btn('Annulla ultima eliminazione','undo')+'</div>':'')+body;
+ if(focus){window.scrollTo(0,0);main.focus()}
+}
+function download(name,value,type){
+ const url=URL.createObjectURL(new Blob([value],{type}));const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+const jsonDownload=(name,object)=>download(name,JSON.stringify(object,null,2),'application/json');
+const archive=cases=>({format,version:2,cases});
+const to64=bytes=>{let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(s)};
+const from64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const enc=new TextEncoder(), dec=new TextDecoder('utf-8',{fatal:true});
+async function keyFor(password,salt){
+ const key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},key,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+const aad=enc.encode(format+':2:AES-GCM');
+async function encrypt(payload,password){
+ const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+ const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad},await keyFor(password,salt),enc.encode(JSON.stringify(payload)));
+ return {format,version:2,encrypted:true,algorithm:'AES-GCM',kdf:'PBKDF2-SHA-256',iterations:600000,salt:to64(salt),iv:to64(iv),ciphertext:to64(new Uint8Array(cipher))};
+}
+async function decrypt(payload,password){
+ if(!crypt)throw Error(cryptoReason);
+ const salt=from64(payload.salt),iv=from64(payload.iv),cipher=from64(payload.ciphertext);
+ if(payload.version!==2||payload.algorithm!=='AES-GCM'||payload.kdf!=='PBKDF2-SHA-256'||payload.iterations!==600000||salt.length!==16||iv.length!==12||cipher.length<16)throw Error('Formato cifrato non valido.');
+ try{return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv,additionalData:aad},await keyFor(password,salt),cipher)))}catch{throw Error('Password errata oppure archivio cifrato danneggiato.')}
+}
+function exportDialog(scope){
+ const c=current(), payload=archive(scope==='case'?[c]:data.cases);
+ formTitle('Esporta '+(scope==='case'?'fascicolo':'archivio'),'<label class="check"><input type="checkbox" name="encrypt" '+(!crypt?'disabled':'')+'>Cifra con password (AES-GCM)</label>'+(!crypt?paragraph(cryptoReason):'<label>Password<input name="password" type="password" autocomplete="new-password" disabled></label><label>Ripeti password<input name="repeat" type="password" autocomplete="new-password" disabled></label>'),async fd=>{
+  let result=payload;
+  if(fd.has('encrypt')){
+   const p=fd.get('password');if(!p||p!==fd.get('repeat'))throw Error('Inserisci la stessa password nei due campi.');
+   result=await encrypt(payload,p);
+  }
+  jsonDownload('blade-runner'+(result.encrypted?'.cifrato':'')+'.json',result);close();
+ },'Scarica JSON');
+}
+function verify(condition,path){if(!condition)throw Error('Archivio non valido · '+path)}
+const shape=(obj)=>obj!==null&&typeof obj==='object'&&!Array.isArray(obj);
+const idOK=id=>typeof id==='string'&&/^[\w.-]{1,200}$/.test(id);
+const timestamp=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\dT/.test(v)&&Number.isFinite(Date.parse(v));
+const v1Names={sources:'fonti',subjects:'soggetti',claims:'affermazioni',hypotheses:'ipotesi',evidence:'prove',events:'eventi',leads:'piste',queries:'query'};
+const v1Fields={title:'titolo',question:'domanda',description:'descrizione',published:'dataPubblicazione',accessed:'dataConsultazione',author:'autore',notes:'note',status:'stato',confidence:'confidenza',reason:'motivazione',doubts:'dubbi',summary:'sintesi',method:'metodo',subject:'soggetto',date:'data',updated:'aggiornato',archived:'archiviato',activity:'attivita',origin:'origine',parent:'derivaDa',archive:'urlArchiviato',reliability:'affidabilita',credibility:'credibilita',quote:'estratto',links:'collegamenti',subjects:'soggetti',sources:'fonti'};
+function validateArchive(payload){
+ verify(shape(payload)&&payload.format===format&&[1,2].includes(payload.version)&&!payload.encrypted,'intestazione o versione');
+ const old=payload.version===1;
+ const get=(o,k)=>Object.hasOwn(o,k)?o[k]:old&&v1Fields[k]?o[v1Fields[k]]:undefined;
+ const list=payload.cases??(old?payload.fascicoli:undefined);
+ verify(Array.isArray(list),'elenco fascicoli');
+ function record(group,row,path){
+  verify(shape(row),path);
+  const out={};
+  if(group!=='case'){verify(idOK(row.id),path+' · identificativo');out.id=row.id}
+  for(const f of schema[group]){
+   let v=get(row,f.key);
+   if(old&&v===undefined)v=f.type==='roles'||f.type==='multi'?[]:f.type==='hash'?null:f.type==='select'&&!f.optional?f.options[0]:'';
+   if(old&&group==='case'&&f.key==='tags'&&Array.isArray(v)&&v.every(s=>typeof s==='string'))v=v.join(', ');
+   if(old&&group==='sources'&&['reliability','credibility'].includes(f.key)&&v!==''&&/^[A-F1-6]$/.test(String(v)))v=f.options.find(x=>x.startsWith(String(v)+' '))??v;
+   if(f.type==='hash'){
+    verify(v===null||shape(v)&&typeof v.digest==='string'&&/^[0-9a-f]{64}$/i.test(v.digest)&&typeof v.name==='string'&&Number.isSafeInteger(v.size)&&v.size>=0&&timestamp(v.at)&&(!Object.hasOwn(v,'modified')||timestamp(v.modified)),path+' · impronta');
+    out[f.key]=v===null?null:{digest:v.digest,name:v.name,size:v.size,at:v.at,...(v.modified?{modified:v.modified}:{})};continue;
+   }
+   if(f.type==='multi'){verify(Array.isArray(v)&&v.every(idOK)&&new Set(v).size===v.length,path+' · '+f.label);out[f.key]=v;continue}
+   if(f.type==='roles'){
+    verify(Array.isArray(v)&&v.every(x=>shape(x)&&idOK(x.source)&&roles.includes(x.role))&&new Set(v.map(x=>x.source+'|'+x.role)).size===v.length,path+' · ruoli delle fonti');
+    out[f.key]=v.map(x=>({source:x.source,role:x.role}));continue;
+   }
+   verify(typeof v==='string'&&(!f.required||v.trim().length>0),path+' · '+f.label);
+   if(v&&f.type==='url')verify(safe(v),path+' · '+f.label);
+   if(v&&(f.type==='date'||f.date))verify(dateOK(v)&&(f.type!=='date'||v.length===10),path+' · '+f.label);
+   if(f.type==='ref')verify(!v||idOK(v),path+' · '+f.label);
+   if(f.type==='select')verify(f.options.includes(v)||f.optional&&v==='',path+' · '+f.label);
+   out[f.key]=v;
+  }
+  if(group==='queries'){
+   const at=row.at??(old?row.date:undefined), engine=row.engine??(old?'':undefined);
+   verify(timestamp(at)&&typeof engine==='string'&&(engine===''||Object.hasOwn(engines,engine))&&!(out.from&&out.to&&out.from>out.to),path+' · query');
+   Object.assign(out,{at,engine});
+  }
+  return out;
+ }
+ const cases=list.map((row,i)=>{
+  const path='Fascicolo '+(i+1),c=record('case',row,path);
+  verify(idOK(row.id),path+' · identificativo');c.id=row.id;
+  c.updated=get(row,'updated')??(old?now():undefined);
+  c.archived=get(row,'archived')??(old?false:undefined);
+  c.summary=get(row,'summary')??(old?'':undefined);
+  c.method=get(row,'method')??(old?'':undefined);
+  const activity=get(row,'activity')??(old?[]:undefined);
+  verify(timestamp(c.updated)&&typeof c.archived==='boolean'&&typeof c.summary==='string'&&typeof c.method==='string'&&Array.isArray(activity),path+' · metadati');
+  c.activity=activity.map(a=>{verify(shape(a)&&timestamp(a.at)&&typeof a.text==='string',path+' · attività');return {at:a.at,text:a.text}});
+  const indexed={};
+  for(const group of collections){
+   const rows=row[group]??(old?(row[v1Names[group]]??[]):undefined);
+   verify(Array.isArray(rows),path+' · '+group);
+   c[group]=rows.map((x,j)=>record(group,x,path+' · '+group+' '+(j+1)));
+   indexed[group]=new Map(c[group].map(x=>[x.id,x]));
+   verify(indexed[group].size===c[group].length,path+' · ID ripetuti in '+group);
+  }
+  for(const group of collections)for(const item of c[group])for(const f of schema[group]){
+   const v=item[f.key];
+   if(f.type==='ref'&&v)verify(indexed[f.collection].has(v),path+' · collegamento mancante');
+   if(f.type==='multi')verify(v.every(id=>indexed[f.collection].has(id)),path+' · collegamenti mancanti');
+   if(f.type==='roles')verify(v.every(x=>indexed.sources.has(x.source)),path+' · fonte mancante');
+  }
+  const checked=new Set();
+  for(const item of c.sources){
+   const chain=new Set();let cursor=item;
+   while(cursor&&!checked.has(cursor.id)){verify(!chain.has(cursor.id),path+' · ciclo tra fonti');chain.add(cursor.id);cursor=indexed.sources.get(cursor.parent)}
+   for(const id of chain)checked.add(id);
+  }
+  const usedUrls=new Set();
+  for(const s of c.sources)if(s.url){const norm=normalizedURL(s.url);verify(!usedUrls.has(norm),path+' · URL fonte duplicato');usedUrls.add(norm)}
+  const matrix=row.matrix??(old?(row.matrice??{}):undefined);
+  verify(shape(matrix),path+' · matrice');
+  c.matrix={};
+  for(const [key,value] of Object.entries(matrix)){
+   const [e,h,extra]=key.split('|');
+   verify(extra===undefined&&indexed.evidence.has(e)&&indexed.hypotheses.has(h)&&matrixOptions.includes(value),path+' · cella matrice');
+   c.matrix[key]=value;
+  }
+  return c;
+ });
+ verify(new Set(cases.map(c=>c.id)).size===cases.length,'ID fascicolo ripetuto');
+ return cases;
+}
+function importDialog(){
+ formTitle('Importa JSON','<label>File archivio<input type="file" name="backup" accept=".json,application/json" required></label><label>Password, se il file è cifrato<input type="password" name="password" autocomplete="current-password" '+(!crypt?'disabled':'')+'></label>'+(!crypt?paragraph(cryptoReason):''),async fd=>{
+  const file=fd.get('backup');
+  let value;try{value=JSON.parse(await file.text())}catch{throw Error('Il file non contiene JSON leggibile.')}
+  if(value?.encrypted===true){verify(value.format===format,'formato cifrato');value=await decrypt(value,fd.get('password')||'')}
+  const incoming=validateArchive(value);
+  formTitle('Conferma importazione',paragraph('Fascicoli validati: '+incoming.length+'.')+
+   '<label class="check"><input type="radio" name="mode" value="add" checked>Aggiungi ai fascicoli esistenti</label><label class="check"><input type="radio" name="mode" value="replace">Sostituisci l’archivio</label><label class="check"><input type="checkbox" name="confirm">Confermo la sostituzione dell’intero archivio</label>',selection=>{
+    const replace=selection.get('mode')==='replace';
+    if(replace&&!selection.has('confirm'))throw Error('Conferma la sostituzione selezionando la casella.');
+    if(replace){data={cases:[],last:''};active='';undo=null}
+    for(const c of incoming){if(data.cases.some(x=>x.id===c.id))c.id=uid();log(c,'Fascicolo importato');data.cases.push(c)}
+    persist();close();go('cases');message('Importazione completata · '+incoming.length+' fascicoli.');
+   },'Importa');
+ },'Valida file');
+}
+function demo(){
+ const c=makeCase({title:'Esempio fittizio · Archivio comunale',question:'Il nuovo archivio comunale ha aperto al pubblico il 12 maggio?',description:'Scenario interamente inventato per provare l’app.',tags:'fittizio, collaudo'});
+ const subject={id:uid(),title:'Archivio comunale (fittizio)',kind:'Ente',role:'Sede dell’apertura',notes:''};c.subjects.push(subject);
+ const source=(title,quote,origin,parent='',index=1)=>({id:uid(),title,url:'',author:'Scenario fittizio',document:'Documento dimostrativo',published:'2026-05',accessed:'2026-05-15',origin,parent,reliability:A[index],credibility:C[index],archive:'',quote,notes:'',subjects:[subject.id],hash:null});
+ const release=source('Comunicato del Comune','Apertura annunciata per il 12 maggio.','Primaria');
+ const articleA=source('Articolo A','Riprende la data annunciata.','Secondaria',release.id,2);
+ const articleB=source('Articolo B','Riprende la stessa data.','Secondaria',release.id,2);
+ const notice=source('Avviso al pubblico','L’apertura del 12 maggio è rinviata.','Primaria','',0);
+ c.sources.push(release,articleA,articleB,notice);
+ const claim={id:uid(),title:'Il pubblico ha potuto accedere all’archivio il 12 maggio.',status:'Smentita',confidence:'Media',reason:'L’avviso di rinvio smentisce l’apertura annunciata dal comunicato. I due articoli risalgono al medesimo annuncio.',doubts:'Manca una verifica diretta degli accessi.',subjects:[subject.id],links:[{source:release.id,role:roles[2]},{source:articleA.id,role:roles[2]},{source:articleB.id,role:roles[2]},{source:notice.id,role:roles[1]}]};
+ c.claims.push(claim);
+ const h1={id:uid(),title:'Apertura regolare il 12 maggio',notes:''},h2={id:uid(),title:'Apertura rinviata',notes:''};c.hypotheses.push(h1,h2);
+ const e1={id:uid(),title:'Avviso di rinvio',source:notice.id,claim:claim.id,notes:''},e2={id:uid(),title:'Annuncio precedente',source:release.id,claim:claim.id,notes:''};c.evidence.push(e1,e2);
+ c.matrix={[e1.id+'|'+h1.id]:'Incoerente',[e1.id+'|'+h2.id]:'Coerente',[e2.id+'|'+h1.id]:'Coerente',[e2.id+'|'+h2.id]:'Neutro'};
+ c.events.push({id:uid(),title:'Apertura annunciata',date:'2026-05-12',published:'2026-05',accessed:'2026-05-15',status:'Annunciato',sources:[release.id],subjects:[subject.id],notes:'Data prevista nel comunicato.'});
+ c.leads.push({id:uid(),title:'Verificare il registro degli accessi',status:'Aperta',claim:claim.id,source:notice.id,notes:'Chiedere conferma al responsabile dell’archivio.'});
+ c.summary='Nel fascicolo fittizio l’avviso di rinvio contraddice l’annuncio iniziale. Resta da verificare la data del primo accesso effettivo.';
+ data.cases.push(c);log(c,'Creato esempio fittizio');openCase(c.id,'cases');
+}
+function searchArchive(value){
+ const normalized=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+ const terms=normalized(value.trim()).split(/\s+/).filter(Boolean);
+ const results=$('search-results');
+ if(!terms.length){results.innerHTML='';return}
+ const found=data.cases.flatMap(c=>['sources','claims','events','subjects','leads','hypotheses','evidence'].flatMap(group=>c[group].filter(item=>{
+  const text=normalized(Object.values(item).filter(v=>typeof v==='string').join(' '));return terms.every(term=>text.includes(term));
+ }).map(item=>({c,group,item}))));
+ results.innerHTML='<p>'+found.length+' risultati</p>'+found.map(({c,group,item})=>'<div class="actions">'+btn(item.title,'search-jump',c.id+'|'+group+'|'+item.id)+' <small>'+E(c.title+' · '+singular[group])+'</small></div>').join('');
+}
+function reportEdit(c){
+ formTitle('Sintesi e nota metodologica','<label>Sintesi dell’analista<textarea name="summary">'+E(c.summary)+'</textarea></label><label>Nota metodologica<textarea name="method">'+E(c.method)+'</textarea></label>',fd=>{
+  c.summary=fd.get('summary').trim();c.method=fd.get('method').trim();change(c,'Sintesi e nota metodologica aggiornate');close();render();
+ });
+}
+const actions={
+ go:go,open:id=>openCase(id,'sources'),resume:id=>openCase(id,'sources'),
+ 'case-new':()=>editCase(), 'case-edit':id=>editCase(data.cases.find(c=>c.id===id)),
+ 'case-copy':id=>{const c=structuredClone(data.cases.find(x=>x.id===id));c.id=uid();c.title+=' (copia)';c.archived=false;data.cases.push(c);log(c,'Fascicolo duplicato');openCase(c.id,'cases')},
+ 'case-archive':id=>{const c=data.cases.find(x=>x.id===id);c.archived=!c.archived;change(c,c.archived?'Fascicolo archiviato':'Fascicolo riaperto');render()},
+ 'case-delete':id=>{const c=data.cases.find(x=>x.id===id);confirmAction('Elimina fascicolo','Eliminare «'+c.title+'» e tutte le sue voci?',()=>{
+  const i=data.cases.indexOf(c);data.cases.splice(i,1);if(data.last===id)data.last='';if(active===id)active='';
+  undo=()=>{data.cases.splice(i,0,c);change(c,'Fascicolo ripristinato')};persist();render();
+ })},
+ edit:key=>{const [group,id]=key.split('|');editItem(group,id)},
+ delete:key=>{const [group,id]=key.split('|'),c=current(),item=find(c,group,id);confirmAction('Elimina '+singular[group],'Eliminare «'+item.title+'» e rimuovere i suoi collegamenti?',()=>{snapshotDelete(c,group,item);if(group==='subjects'&&filterSubject===id)filterSubject='';render()})},
+ undo:()=>{const restore=undo;undo=null;restore?.();render()},
+ jump:key=>jump(...key.split('|')),
+ 'search-jump':key=>{const [id,group,item]=key.split('|');openCase(id,group==='evidence'?'hypotheses':group);jump(group,item)},
+ demo, cancel:close, 'report-edit':()=>reportEdit(current()),
+ 'report-txt':()=>download('rapporto-blade-runner.txt',reportText(current(),false),'text/plain;charset=utf-8'),
+ 'report-md':()=>download('rapporto-blade-runner.md',reportText(current(),true),'text/markdown;charset=utf-8'),
+ print:()=>window.print(),
+ 'export-activity':()=>download('attivita-blade-runner.txt',current().activity.map(a=>a.at+' · '+a.text).join('\n'),'text/plain;charset=utf-8'),
+ export:exportDialog,import:importDialog,emergency:()=>jsonDownload('blade-runner-recupero.json',archive(data.cases))
+};
+document.addEventListener('click',event=>{
+ const target=event.target.closest('[data-action]');
+ if(target){event.preventDefault();actions[target.dataset.action]?.(target.dataset.id);return}
+ const engine=event.target.closest('[data-engine]');
+ if(engine){
+  try{
+   recordQuery(engine.dataset.engine);
+   const href=searchLinks(queryDraft)[engine.dataset.engine].url;
+   engine.href=href;setTimeout(()=>render(),0);message('');
+  }catch(error){event.preventDefault();message(error.message)}
+ }
+});
+document.addEventListener('input',event=>{
+ const t=event.target;
+ if(t.id==='search')searchArchive(t.value);
+ if(t.closest('#query-form')){
+  try{queryDraft=readFields('queries',new FormData($('query-form')));$('query-preview').innerHTML=queryPreview(queryDraft);message('')}catch(error){message(error.message)}
+ }
+});
+document.addEventListener('submit',event=>{
+ if(event.target.id==='query-form'){event.preventDefault();try{recordQuery();render();message('Query salvata.')}catch(error){message(error.message)}}
+});
+document.addEventListener('change',event=>{
+ const t=event.target;
+ if(t.name==='encrypt')for(const key of ['password','repeat']){const field=t.form.elements[key];field.disabled=!t.checked;field.required=t.checked}
+ if(t.id==='event-filter'){filterSubject=t.value;render();$('event-filter').focus()}
+ if(t.dataset.matrix){
+  const c=current(),key=t.dataset.matrix,[e,h]=key.split('|');
+  if(t.value)c.matrix[key]=t.value;else delete c.matrix[key];
+  change(c,'Matrice aggiornata · '+titleOf(c,'evidence',e)+' / '+titleOf(c,'hypotheses',h)+' — '+(t.value||'Da valutare'));render();
+  Array.from(main.querySelectorAll('[data-matrix]')).find(el=>el.dataset.matrix===key)?.focus();
+ }
+ if(t.dataset.report){
+  if(t.checked)reportOptions.add(t.dataset.report);else reportOptions.delete(t.dataset.report);
+  $('report-preview').innerHTML=reportHTML(current());
+ }
+});
+document.addEventListener('keydown',event=>{
+ if(!event.altKey||modal.open)return;
+ if(event.key==='1'){event.preventDefault();go('cases')}
+ if(event.key==='?'){event.preventDefault();go('help')}
+ if(event.shiftKey&&event.key.toLowerCase()==='f'){event.preventDefault();go('cases');$('search').focus()}
+});
+window.addEventListener('beforeunload',event=>{if(storageWarning||dirty){event.preventDefault();event.returnValue=''}});
+async function initialize(){
+ let record, local;
+ try{local=JSON.parse(localStorage.getItem(storageKey)||'null')}catch{}
+ try{db=await initiateDB();record=await dbGet()}catch{db=null}
+ if(local?.at&&(!record?.at||local.at>record.at))record=local;
+ if(record?.data&&Array.isArray(record.data.cases)){
+  data=record.data;
+  $('status').textContent='Salvato '+when(record.at);
+ }else $('status').textContent='Archivio locale';
+ render();
+}
+initialize().catch(error=>{message('Apertura archivio non riuscita · '+error.message);render()});
+</script>
+</body></html>
