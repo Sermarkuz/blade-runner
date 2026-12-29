@@ -77,7 +77,17 @@ let revision=0;
 const filters={sources:{},claims:{},leads:{}};
 let data={cases:[],last:''}, page='cases', active='', undo=null, db=null, storageWarning=false, saveQueue=Promise.resolve(), dialogSubmit=null, dirty=false, filterSubject='', queryDraft={}, reportOptions=new Set(Object.keys(reportParts));
 const current=()=>data.cases.find(c=>c.id===active);
-const find=(c,group,id)=>c[group].find(item=>item.id===id);
+const recordIndexes=new WeakMap();
+function find(c,group,id){
+ if(!id)return undefined;
+ const records=c[group];
+ let index=recordIndexes.get(records);
+ if(!index){
+  index=new Map(records.map(item=>[item.id,item]));
+  recordIndexes.set(records,index);
+ }
+ return index.get(id);
+}
 const rowId=(group,id)=>'item-'+group+'-'+id;
 const titleOf=(c,group,id)=>find(c,group,id)?.title??'';
 const dateOK=value=>{if(!/^\d{4}(-\d{2}(-\d{2})?)?$/.test(value)||value.startsWith('0000'))return false;const full=value.length===4?value+'-01-01':value.length===7?value+'-01':value;const d=new Date(full+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===full};
@@ -88,8 +98,10 @@ function dbGet(){return new Promise((resolve,reject)=>{const req=db.transaction(
 function dbPut(record){return new Promise((resolve,reject)=>{const tx=db.transaction('state','readwrite');tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error);tx.objectStore('state').put(record,'archive')})}
 function message(text){$('notice').textContent=text}
 function persist(){
- const record={data:structuredClone(data),at:now()}, version=++revision; dirty=true;
+ const version=++revision; dirty=true;
  saveQueue=saveQueue.then(async()=>{
+  if(version!==revision)return;
+  const record={data,at:now()};
   try{
    if(db){try{await dbPut(record)}catch{db=null;localStorage.setItem(storageKey,JSON.stringify(record))}}
    else localStorage.setItem(storageKey,JSON.stringify(record));
@@ -179,7 +191,7 @@ function editItem(group,id){
     values.hash={digest:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join(''),name:file.name,size:file.size,at:now(),modified:new Date(file.lastModified).toISOString()};
    }
   }
-  if(old)Object.assign(old,values);else c[group].push({id:uid(),...values});
+  if(old)Object.assign(old,values);else {c[group].push({id:uid(),...values});recordIndexes.delete(c[group]);}
   change(c,(old?'Modificata voce':'Aggiunta voce')+' ('+singular[group]+'): '+values.title);close();render();
  });
 }
@@ -203,13 +215,14 @@ function snapshotDelete(c,group,item){
   const [evidence,hypothesis]=key.split('|');
   if(group==='evidence'&&evidence===item.id||group==='hypotheses'&&hypothesis===item.id){update(c.matrix,key,undefined);delete c.matrix[key]}
  }
- const index=c[group].indexOf(item);c[group].splice(index,1);
- undo=()=>{c[group].splice(index,0,item);for(const [obj,key,previous,after] of patches)if(obj[key]===after)obj[key]=previous;change(c,'Ripristinata voce: '+item.title)};
+ const index=c[group].indexOf(item);c[group].splice(index,1);recordIndexes.delete(c[group]);
+ undo=()=>{c[group].splice(index,0,item);recordIndexes.delete(c[group]);for(const [obj,key,previous,after] of patches)if(obj[key]===after)obj[key]=previous;change(c,'Ripristinata voce: '+item.title)};
  change(c,'Eliminata voce: '+item.title);
 }
 function openCase(id,view){active=id;data.last=id;page=view;filterSubject='';queryDraft={};for(const group of Object.keys(filters))filters[group]={};persist();render(true)}
 function go(view,focus=true){page=view;render(focus)}
-function jump(group,id){if(modal.open)close();if(group==='events')filterSubject='';if(filters[group])filters[group]={};go(group==='evidence'?'hypotheses':group,false);const node=$(rowId(group,id));if(node){node.scrollIntoView({block:'center'});node.focus()}}
+const pageSize=20;
+function jump(group,id){if(modal.open)close();if(group==='events')filterSubject='';if(filters[group])filters[group]={offset:Math.max(0,Math.floor(current()[group].findIndex(x=>x.id===id)/pageSize)*pageSize)};go(group==='evidence'?'hypotheses':group,false);const node=$(rowId(group,id));if(node){node.scrollIntoView({block:'center'});node.focus()}}
 function refs(c,group,ids){return ids.map(id=>{const title=titleOf(c,group,id);return title?'<a href="#'+E(rowId(group,id))+'" data-action="jump" data-id="'+E(group+'|'+id)+'">'+E(title)+'</a>':''}).filter(Boolean).join(' · ')}
 function root(c,id){let item=find(c,'sources',id);while(item?.parent&&find(c,'sources',item.parent))item=find(c,'sources',item.parent);return item}
 function independent(c,links){
@@ -230,7 +243,7 @@ function graph(c){
  const sources=[...c.sources].sort((a,b)=>Number(!!a.parent)-Number(!!b.parent)), y=new Map(sources.map((s,i)=>[s.id,30+i*45]));
  const lines=sources.filter(s=>y.has(s.parent)).map(s=>'<a href="#'+E(rowId('sources',s.parent))+'" data-action="jump" data-id="sources|'+E(s.parent)+'" tabindex="0" aria-label="'+E(s.title+' deriva da '+titleOf(c,'sources',s.parent))+'"><title>'+E(s.title+' deriva da '+titleOf(c,'sources',s.parent))+'</title><path d="M 360 '+y.get(s.id)+' H 387 V '+y.get(s.parent)+' H 360" fill="none" stroke="#a0d7ff" stroke-width="2" marker-end="url(#arrow)"/></a>').join('');
  const nodes=sources.map(s=>'<a href="#'+E(rowId('sources',s.id))+'" data-action="jump" data-id="sources|'+E(s.id)+'" tabindex="0" aria-label="'+E(s.title+(s.parent?'':' — origine registrata'))+'"><title>'+E(s.title)+'</title><rect x="8" y="'+(y.get(s.id)-15)+'" width="350" height="30" rx="4" fill="'+(s.parent?'#2b3037':'#453621')+'" stroke="'+(s.parent?'#67717e':'#ffcd79')+'"/><text x="17" y="'+(y.get(s.id)+4)+'" fill="#f0f1f3" font-size="12">'+E((s.parent?'':'Origine · ')+(s.title.length>40?s.title.slice(0,39)+'…':s.title))+'</text></a>').join('');
- return '<details class="card"><summary>Mappa delle derivazioni</summary><p class="muted">Le frecce puntano alla fonte da cui deriva la voce.</p><svg viewBox="0 0 400 '+(sources.length*45+10)+'" aria-label="Mappa delle derivazioni"><defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#a0d7ff"/></marker></defs>'+lines+nodes+'<'+'/svg></details>';
+ return '<p class="muted">Le frecce puntano alla fonte da cui deriva la voce.</p><svg viewBox="0 0 400 '+(sources.length*45+10)+'" aria-label="Mappa delle derivazioni"><defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#a0d7ff"/></marker></defs>'+lines+nodes+'<'+'/svg>';
 }
 function sourceBody(c,s){
  return badge(s.origin)+badge(s.reliability||'Affidabilità non valutata')+badge(s.credibility||'Credibilità non valutata')+paragraph([s.author,s.document].filter(Boolean).join(' · '))+
@@ -384,11 +397,11 @@ function renderOverview(c){
  const assessment=states.map(state=>({state,count:c.claims.filter(x=>x.status===state).length}));
  return '<section class="hero"><span class="context">Quadro di analisi'+(c.archived?' · Archiviato':'')+'</span><h1>'+E(c.title)+'</h1>'+paragraph(c.question||'Aggiungi la domanda da verificare nei dati del fascicolo.')+
  '<div class="actions">'+btn('Aggiungi fonte','edit','sources',true)+btn('Aggiungi affermazione','edit','claims')+btn('Modifica fascicolo','case-edit',c.id)+btn('Apri rapporto','go','report')+'</div></section>'+
- '<div class="metrics">'+metric(c.sources.length,'Fonti registrate','sources')+metric(roots.size,'Origini primarie distinte','sources')+metric(c.claims.length,'Affermazioni','claims')+metric(leads.length,'Piste aperte o in corso','leads')+'</div>'+
+ '<div class="metrics">'+metric(c.sources.length,'Fonti registrate','sources')+metric(roots.size,'Origini primarie distinte','sources')+metric(c.claims.length,'Affermazioni','claims')+metric(leads.length,'Piste aperte o in corso','leads').replace('data-action="go"','data-action="overview-filter"')+'</div>'+
  '<div class="grid"><section class="card"><h2>Stato delle affermazioni</h2><ul class="panel-list">'+assessment.map(x=>'<li><span>'+E(x.state)+'</span><code>'+x.count+'</code></li>').join('')+'</ul></section>'+
  '<section class="card"><h2>Valutazioni delle fonti</h2><ul class="panel-list"><li><span>Griglia Admiralty completa</span><code>'+(c.sources.length-unrated.length)+'</code></li><li><span>Da completare</span><code>'+unrated.length+'</code></li><li><span>Derivazioni registrate</span><code>'+c.sources.filter(x=>x.parent).length+'</code></li></ul>'+ (unrated.length?btn('Vedi fonti da valutare','unrated'):'')+'</section>'+
- '<section class="card"><h2>Dubbi e verifiche pendenti</h2>'+list(unresolved,'claims','Nessun dubbio o giudizio sospeso.',x=>x.status)+unresolved.filter(x=>x.doubts).map(x=>'<small>'+E(x.title)+' — '+E(x.doubts)+'</small><br>').join('')+'</section>'+
- '<section class="card"><h2>Piste aperte e in corso</h2>'+list(leads,'leads','Nessuna pista aperta.',x=>x.status)+'</section>'+
+ '<section class="card"><h2>Dubbi e verifiche pendenti</h2>'+list(unresolved.slice(0,5),'claims','Nessun dubbio o giudizio sospeso.',x=>x.status)+(unresolved.length?btn('Vedi tutte le verifiche pendenti','overview-filter','claims'):'')+unresolved.slice(0,5).filter(x=>x.doubts).map(x=>'<small>'+E(x.title)+' — '+E(x.doubts)+'</small><br>').join('')+'</section>'+
+ '<section class="card"><h2>Piste aperte e in corso</h2>'+list(leads.slice(0,5),'leads','Nessuna pista aperta.',x=>x.status)+'</section>'+
  '<section class="card wide"><h2>Attività recente</h2>'+(c.activity.length?'<ul class="panel-list">'+c.activity.slice(0,5).map(x=>'<li><span>'+E(x.text)+'</span><time>'+E(when(x.at))+'</time></li>').join('')+'</ul>':paragraph('Nessuna attività registrata.'))+btn('Apri registro','go','activity')+'</section></div>';
 }
 function renderFiltered(c,group,body){
@@ -400,13 +413,15 @@ function renderFiltered(c,group,body){
   claims:()=>select('status','Stato',simple(states))+select('confidence','Confidenza',simple(['Bassa','Media','Alta']))+select('doubts','Dubbi aperti',[['yes','Presenti'],['no','Assenti']]),
   leads:()=>select('status','Stato',simple(['Aperta','In corso','Chiusa']))
  };
- return '<section class="filters" aria-label="Filtri"><div class="grid"><label><span>Cerca nella sezione</span><input type="search" id="section-search" value="'+E(filter.text||'')+'"></label>'+specific[group]()+select('sort','Ordina per',[['title','Titolo A–Z'],['reverse','Inserimento più recente']])+'</div><div class="actions flex-end">'+btn('Azzera filtri','clear-filters')+'<span class="results-count" id="section-count" aria-live="polite"></span></div></section>'+
- (group==='sources'?graph(c):'')+'<div id="section-items">'+filteredItems(c,group,body)+'</div>';
+ return '<section class="filters" aria-label="Filtri"><div class="grid"><label><span>Cerca nella sezione</span><input type="search" id="section-search" value="'+E(filter.text||'')+'"></label>'+specific[group]()+select('sort','Ordina per',[['title','Titolo A–Z'],['reverse','Inserimento più recente']])+'</div>'+(filter.open?badge('Aperte e in corso'):filter.pending?badge('Dubbi e verifiche pendenti'):'')+'<div class="actions flex-end">'+btn('Azzera filtri','clear-filters')+'<span class="results-count" id="section-count" aria-live="polite"></span></div></section>'+
+ (group==='sources'&&c.sources.length?'<details class="card" id="source-graph"><summary>Mappa delle derivazioni</summary><div id="graph-content"></div></details>':'')+'<div id="section-items">'+filteredItems(c,group,body)+'</div>';
 }
 function filteredItems(c,group,body){
  const filter=filters[group], term=(filter.text||'').trim().toLocaleLowerCase('it');
  const matches=c[group].filter(item=>{
   if(term&&!Object.values(item).filter(v=>typeof v==='string').join(' ').toLocaleLowerCase('it').includes(term))return false;
+  if(filter.open&&item.status==='Chiusa')return false;
+  if(filter.pending&&item.status!=='Da verificare'&&item.status!=='Controversa'&&!item.doubts)return false;
   if(['origin','status','confidence'].some(key=>filter[key]&&item[key]!==filter[key]))return false;
   if(filter.rating&&!!(item.reliability&&item.credibility)!==(filter.rating==='complete'))return false;
   if(filter.archive&&!!item.archive!==(filter.archive==='yes'))return false;
@@ -414,9 +429,20 @@ function filteredItems(c,group,body){
  });
  if(filter.sort==='title')matches.sort((a,b)=>a.title.localeCompare(b.title,'it'));
  if(filter.sort==='reverse')matches.reverse();
- return '<span hidden data-result-total="'+matches.length+'"></span>'+(matches.map(item=>card(group,item,body(c,item))).join('')||'<p class="muted">Nessuna voce corrisponde.</p>');
+ const offset=Math.min(filter.offset||0,Math.max(0,Math.floor((matches.length-1)/pageSize)*pageSize));
+ filter.offset=offset;
+ const visible=matches.slice(offset,offset+pageSize);
+ const pagination=matches.length>pageSize?'<div class="actions" aria-label="Paginazione">'+
+ (offset?btn('Precedenti','paginate',String(offset-pageSize)):'')+
+ '<span class="results-count">'+(offset+1)+'–'+(offset+visible.length)+' di '+matches.length+'</span>'+
+ (offset+pageSize<matches.length?btn('Successive','paginate',String(offset+pageSize)):'')+'</div>':'';
+ return '<span hidden data-result-total="'+matches.length+'"></span>'+(visible.map(item=>card(group,item,body(c,item))).join('')||'<p class="muted">Nessuna voce corrisponde.</p>')+pagination;
 }
 const itemBodies={sources:sourceBody,subjects:subjectBody,claims:claimBody,leads:leadBody};
+function refreshSection(){
+ $('section-items').innerHTML=filteredItems(current(),page,itemBodies[page]);
+ updateFilterResults();
+}
 function updateFilterResults(){
  const count=$('section-count');
  if(count)count.textContent=$('section-items').firstElementChild.dataset.resultTotal+' / '+current()[page].length+' voci';
@@ -616,7 +642,7 @@ function searchArchive(value){
  const found=data.cases.flatMap(c=>['sources','claims','events','subjects','leads','hypotheses','evidence'].flatMap(group=>c[group].filter(item=>{
   const text=normalized(Object.values(item).filter(v=>typeof v==='string').join(' '));return terms.every(term=>text.includes(term));
  }).map(item=>({c,group,item}))));
- results.innerHTML='<p>'+found.length+' risultati</p>'+found.map(({c,group,item})=>'<div class="actions">'+btn(item.title,'search-jump',c.id+'|'+group+'|'+item.id)+' <small>'+E(c.title+' · '+singular[group])+'</small></div>').join('');
+ results.innerHTML='<p>'+found.length+' risultati'+(found.length>50?' · primi 50, affina la ricerca per restringere':'')+'</p>'+found.slice(0,50).map(({c,group,item})=>'<div class="actions">'+btn(item.title,'search-jump',c.id+'|'+group+'|'+item.id)+' <small>'+E(c.title+' · '+singular[group])+'</small></div>').join('');
 }
 function reportEdit(c){
  formTitle('Sintesi e nota metodologica','<label>Sintesi dell’analista<textarea name="summary">'+E(c.summary)+'</textarea></label><label>Nota metodologica<textarea name="method">'+E(c.method)+'</textarea></label>',fd=>{
@@ -626,6 +652,12 @@ function reportEdit(c){
 const actions={
  go:go,open:id=>openCase(id,'overview'),resume:id=>openCase(id,'overview'),
  'clear-filters':()=>{filters[page]={};render();$('section-search').focus()},
+ paginate:offset=>{filters[page].offset=Number(offset);refreshSection();$('section-items').querySelector('article')?.focus()},
+ 'overview-filter':view=>{
+  if(view==='leads')filters.leads={open:true};
+  if(view==='claims')filters.claims={pending:true};
+  go(view);
+ },
  unrated:()=>{filters.sources={rating:'incomplete'};go('sources')},
  'case-new':()=>editCase(), 'case-edit':id=>editCase(data.cases.find(c=>c.id===id)),
  'case-copy':id=>{const c=structuredClone(data.cases.find(x=>x.id===id));c.id=uid();c.title+=' (copia)';c.archived=false;data.cases.push(c);log(c,'Fascicolo duplicato');openCase(c.id,'cases')},
@@ -663,8 +695,8 @@ document.addEventListener('input',event=>{
  if(t.id==='search')searchArchive(t.value);
  if(t.id==='section-search'){
   filters[page].text=t.value;
-  $('section-items').innerHTML=filteredItems(current(),page,itemBodies[page]);
-  updateFilterResults();
+  filters[page].offset=0;
+  refreshSection();
  }
  if(t.closest('#query-form')){
   try{queryDraft=readFields('queries',new FormData($('query-form')));$('query-preview').innerHTML=queryPreview(queryDraft);message('')}catch(error){message(error.message)}
@@ -673,12 +705,17 @@ document.addEventListener('input',event=>{
 document.addEventListener('submit',event=>{
  if(event.target.id==='query-form'){event.preventDefault();try{recordQuery();render();message('Query salvata.')}catch(error){message(error.message)}}
 });
+document.addEventListener('toggle',event=>{
+ if(event.target.id==='source-graph'&&event.target.open&&!$('graph-content').firstChild){
+  $('graph-content').innerHTML=graph(current());
+ }
+},true);
 document.addEventListener('change',event=>{
  const t=event.target;
  if(t.dataset.filterKey){
   filters[page][t.dataset.filterKey]=t.value;
-  $('section-items').innerHTML=filteredItems(current(),page,itemBodies[page]);
-  updateFilterResults();
+  filters[page].offset=0;
+  refreshSection();
  }
  if(t.name==='encrypt')for(const key of ['password','repeat']){const field=t.form.elements[key];field.disabled=!t.checked;field.required=t.checked}
  if(t.id==='event-filter'){filterSubject=t.value;render();$('event-filter').focus()}
