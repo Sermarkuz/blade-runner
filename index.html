@@ -31,6 +31,17 @@ button,input,textarea,select{background:#171a1e;border-color:#3d444d}
 @media(max-width:950px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){aside{min-height:auto}nav button{display:inline-flex;gap:.25rem}.nav-icon{font-size:.84rem}.hero{padding:1rem}}
 @media print{:root{color-scheme:light}body{background:#fff;color:#000}main{padding:0}.filters{display:none}}
+
+.network-types{display:flex;flex-wrap:wrap;gap:.45rem 1rem}
+.network-viewport{overflow:auto;max-height:68vh;border:1px solid var(--line);border-radius:8px;background:#0d0f11}
+.network-viewport svg{min-width:880px}
+.network-edge{stroke:#778493;stroke-width:1.55;fill:none;opacity:.65}
+.network-node rect{fill:#15191f;stroke:currentColor;stroke-width:1.5}
+.network-node text{fill:#f0f1f3;font:14px system-ui,sans-serif}
+.network-node:hover rect,.network-node:focus rect{fill:#303844;stroke-width:3}
+.network-node[aria-current] rect{stroke-width:4}
+.network-columns{font:650 15px system-ui,sans-serif}
+@media print{.network-viewport{max-height:none;overflow:visible}.network-viewport svg{min-width:0}}
 </style>
 </head><body>
 <header><div class="brand"><span class="brand-mark" aria-hidden="true">⌖</span>Blade Runner <small>OSINT</small></div><div id="status" class="status" role="status">Apertura archivio…</div></header>
@@ -53,8 +64,8 @@ const A=['A — Completamente affidabile','B — Generalmente affidabile','C —
 const C=['1 — Confermata da altre fonti','2 — Probabilmente vera','3 — Possibilmente vera','4 — Dubbia','5 — Improbabile','6 — Credibilità non giudicabile'];
 const roles=['Sostiene','Contraddice','Fornisce contesto'];
 const states=['Da verificare','Confermata','Controversa','Smentita'];
-const sections={cases:'Fascicoli',overview:'Quadro di analisi',query:'Ricerca guidata',sources:'Fonti',subjects:'Soggetti',claims:'Affermazioni',hypotheses:'Ipotesi',events:'Cronologia',leads:'Piste',report:'Rapporto',activity:'Attività',data:'Archivio dati',help:'Aiuto'};
-const navIcons={cases:'▤',overview:'◫',query:'⌕',sources:'▱',subjects:'◎',claims:'✓',hypotheses:'⎇',events:'◷',leads:'↗',report:'▧',activity:'≡',data:'▣',help:'?'};
+const sections={cases:'Fascicoli',overview:'Quadro di analisi',network:'Mappa relazioni',query:'Ricerca guidata',sources:'Fonti',subjects:'Soggetti',claims:'Affermazioni',hypotheses:'Ipotesi',events:'Cronologia',leads:'Piste',report:'Rapporto',activity:'Attività',data:'Archivio dati',help:'Aiuto'};
+const navIcons={cases:'▤',overview:'◫',network:'◇',query:'⌕',sources:'▱',subjects:'◎',claims:'✓',hypotheses:'⎇',events:'◷',leads:'↗',report:'▧',activity:'≡',data:'▣',help:'?'};
 const singular={sources:'fonte',subjects:'soggetto',claims:'affermazione',hypotheses:'ipotesi',events:'evento',leads:'pista',evidence:'elemento di prova',queries:'query'};
 const input=(key,label,type='text',extra={})=>({key,label,type,...extra});
 const choice=(key,label,options,optional=false)=>input(key,label,'select',{options,optional});
@@ -219,7 +230,7 @@ function snapshotDelete(c,group,item){
  undo=()=>{c[group].splice(index,0,item);recordIndexes.delete(c[group]);for(const [obj,key,previous,after] of patches)if(obj[key]===after)obj[key]=previous;change(c,'Ripristinata voce: '+item.title)};
  change(c,'Eliminata voce: '+item.title);
 }
-function openCase(id,view){active=id;data.last=id;page=view;filterSubject='';queryDraft={};for(const group of Object.keys(filters))filters[group]={};persist();render(true)}
+function openCase(id,view){if(active!==id)networkState=makeNetworkState();active=id;data.last=id;page=view;filterSubject='';queryDraft={};for(const group of Object.keys(filters))filters[group]={};persist();render(true)}
 function go(view,focus=true){page=view;render(focus)}
 const pageSize=20;
 function jump(group,id){if(modal.open)close();if(group==='events')filterSubject='';if(filters[group])filters[group]={offset:Math.max(0,Math.floor(current()[group].findIndex(x=>x.id===id)/pageSize)*pageSize)};go(group==='evidence'?'hypotheses':group,false);const node=$(rowId(group,id));if(node){node.scrollIntoView({block:'center'});node.focus()}}
@@ -387,6 +398,108 @@ function renderHelp(){
  return '<h1>Aiuto</h1><div class="card"><h2>Comandi da tastiera</h2><ul><li><kbd>Tab</kbd> e <kbd>Maiusc</kbd> + <kbd>Tab</kbd> per spostarti tra i comandi.</li><li><kbd>Alt</kbd> + <kbd>1</kbd> per aprire i fascicoli.</li><li><kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>F</kbd> per cercare nell’archivio.</li><li><kbd>Alt</kbd> + <kbd>?</kbd> per aprire l’aiuto.</li><li><kbd>Esc</kbd> per chiudere una finestra di modifica.</li></ul></div><div class="card"><h2>Lavorare con le fonti</h2><p>Registra la relazione «Deriva da» quando una fonte riprende un’altra voce. Le origini indipendenti contano solo le fonti primarie distinte in fondo alle catene registrate. Affidabilità e credibilità Admiralty sono due giudizi distinti.</p><p>L’app funziona offline. L’apertura dei collegamenti esterni richiede la rete. Il backup cifrato protegge il file esportato. I fascicoli presenti nel browser restano nel suo spazio di archiviazione.</p><p>Importazione v1: intestazione blade-runner.archivio, proprietà cases o fascicoli. I campi omessi vengono inizializzati durante la conversione.</p></div>';
 }
 
+const networkGroups=['subjects','sources','claims','events'];
+const networkColors={subjects:'#bfacf9',sources:'#9dd8ff',claims:'#ffd38a',events:'#8ce2b5'};
+const networkRelations=['Soggetto collegato','Deriva da',...roles,'Documenta evento'];
+const networkPageSize=32;
+const makeNetworkState=()=>({search:'',relation:'',connected:false,center:'',offset:0,...Object.fromEntries(networkGroups.map(group=>[group,true]))});
+let networkState=makeNetworkState();
+function networkData(c){
+ const nodes=networkGroups.flatMap(group=>c[group].map(item=>({group,item,key:group+'|'+item.id})));
+ const byKey=new Map(nodes.map(node=>[node.key,node]));
+ const edges=[];
+ const add=(a,b,label)=>{if(byKey.has(a)&&byKey.has(b))edges.push({a,b,label})};
+ for(const {group,item,key} of nodes){
+  for(const id of item.subjects||[])add('subjects|'+id,key,networkRelations[0]);
+  if(group==='sources'&&item.parent)add(key,'sources|'+item.parent,'Deriva da');
+  if(group==='claims')for(const entry of item.links)add('sources|'+entry.source,key,entry.role);
+  if(group==='events')for(const id of item.sources)add('sources|'+id,key,'Documenta evento');
+ }
+ return {nodes,byKey,edges};
+}
+function renderNetwork(c){
+ const state=networkState;
+ const center=state.center.split('|');
+ const heading=state.center?paragraph('Relazioni dirette di '+titleOf(c,...center)):'';
+ return '<section class="filters no-print" aria-label="Filtri della mappa">'+heading+
+ '<div class="grid"><label>Cerca un nodo<input type="search" id="network-search" value="'+E(state.search)+'"></label>'+
+ '<label>Tipo di relazione<select data-network-filter="relation">'+options([['','Tutte'],...networkRelations.map(x=>[x,x])],state.relation)+'</select></label></div>'+
+ '<div class="network-types">'+networkGroups.map(group=>'<label class="check"><input type="checkbox" data-network-filter="'+group+'" '+(state[group]?'checked':'')+'><span style="color:'+networkColors[group]+'">'+sections[group]+'</span></label>').join('')+
+ '<label class="check"><input type="checkbox" data-network-filter="connected" '+(state.connected?'checked':'')+'>Solo nodi collegati</label></div>'+btn('Azzera filtri e focus','network-reset')+'</section>'+
+ '<div id="network-view" tabindex="-1">'+networkView(c)+'</div>';
+}
+function networkView(c){
+ const {nodes,edges}=networkData(c), state=networkState;
+ const enabled=new Set(nodes.filter(n=>state[n.group]).map(n=>n.key));
+ let links=edges.filter(e=>enabled.has(e.a)&&enabled.has(e.b)&&(!state.relation||e.label===state.relation));
+ let eligible=nodes.filter(n=>enabled.has(n.key));
+ if(state.center){
+  links=links.filter(e=>e.a===state.center||e.b===state.center);
+  const related=new Set([state.center,...links.flatMap(e=>[e.a,e.b])]);
+  eligible=eligible.filter(n=>related.has(n.key));
+ }
+ const term=state.search.trim().toLocaleLowerCase('it');
+ if(term){
+  const found=new Set(eligible.filter(n=>n.item.title.toLocaleLowerCase('it').includes(term)).map(n=>n.key));
+  links=links.filter(e=>found.has(e.a)||found.has(e.b));
+  const visible=new Set([...found,...links.flatMap(e=>[e.a,e.b])]);
+  eligible=eligible.filter(n=>visible.has(n.key));
+  eligible.sort((a,b)=>Number(found.has(b.key))-Number(found.has(a.key)));
+ }
+ if(state.connected||state.relation){
+  const linked=new Set(links.flatMap(e=>[e.a,e.b]));
+  eligible=eligible.filter(n=>linked.has(n.key));
+ }
+ if(!eligible.length)return paragraph('Nessun nodo corrisponde ai filtri.');
+ state.offset=Math.min(state.offset,Math.floor((eligible.length-1)/networkPageSize)*networkPageSize);
+ const shown=eligible.slice(state.offset,state.offset+networkPageSize);
+ if(state.center&&state.offset&&!shown.some(n=>n.key===state.center)){
+  const centered=eligible.find(n=>n.key===state.center);
+  if(centered)shown.unshift(centered);
+ }
+ const positions=new Map(), headers=[];
+ let height=96;
+ for(const [col,group] of networkGroups.entries()){
+  const x=18+col*225;
+  headers.push('<text class="network-columns" x="'+x+'" y="28" fill="'+networkColors[group]+'">'+sections[group]+'</text>');
+  const column=shown.filter(n=>n.group===group);
+  column.forEach((n,row)=>positions.set(n.key,{x,y:62+row*55}));
+  height=Math.max(height,62+column.length*55);
+ }
+ const drawn=links.filter(e=>positions.has(e.a)&&positions.has(e.b));
+ const paths=drawn.map(e=>{
+  const a=positions.get(e.a),b=positions.get(e.b);
+  const start=a.x+(a.x<=b.x?196:0),end=b.x+(a.x<b.x?0:196);
+  const mid=a.x===b.x?start+22:(start+end)/2;
+  return '<path class="network-edge" d="M '+start+' '+a.y+' C '+mid+' '+a.y+', '+mid+' '+b.y+', '+end+' '+b.y+'" marker-end="url(#network-arrow)"><title>'+E(e.label)+'</title></path>';
+ }).join('');
+ const cards=shown.map(n=>{
+  const {x,y}=positions.get(n.key), chars=Array.from(n.item.title), label=chars.length>23?chars.slice(0,22).join('')+'…':n.item.title;
+  return '<a class="network-node" href="#'+E(rowId(n.group,n.item.id))+'" data-action="network-node" data-id="'+E(n.key)+'" style="color:'+networkColors[n.group]+'" aria-label="'+E(singular[n.group]+': '+n.item.title)+'" '+(state.center===n.key?'aria-current="true"':'')+'><title>'+E(n.item.title)+'</title><rect x="'+x+'" y="'+(y-18)+'" width="196" height="36" rx="8"/><text x="'+(x+10)+'" y="'+(y+5)+'">'+E(label)+'</text></a>';
+ }).join('');
+ const last=Math.min(state.offset+networkPageSize,eligible.length);
+ return '<p class="results-count" role="status">Nodi '+(state.offset+1)+'–'+last+' di '+eligible.length+' · '+drawn.length+' relazioni visibili</p>'+
+ '<div class="network-viewport" tabindex="0" aria-label="Grafo delle relazioni scorrevole"><svg viewBox="0 0 920 '+height+'" aria-label="Relazioni del fascicolo"><defs><marker id="network-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#778493"/></marker></defs>'+headers.join('')+paths+cards+'<'+'/svg></div>'+
+ (eligible.length>networkPageSize?'<div class="actions">'+(state.offset?btn('Nodi precedenti','network-page',String(state.offset-networkPageSize)):'')+(last<eligible.length?btn('Altri nodi','network-page',String(last)):'')+'</div>':'');
+}
+function refreshNetwork(){$('network-view').innerHTML=networkView(current())}
+function openNetworkNode(key){
+ const c=current(), [group,id]=key.split('|');
+ const item=find(c,group,id);
+ if(!item)return;
+ const {byKey,edges}=networkData(c);
+ const related=edges.filter(e=>e.a===key||e.b===key).map(e=>{
+  const other=byKey.get(e.a===key?e.b:e.a);
+  return '<li>'+btn(other.item.title,'network-node',other.key)+' <small>'+E(e.label)+'</small></li>';
+ }).join('');
+ const details=group==='events'?eventBody(c,item):itemBodies[group](c,item);
+ modal.innerHTML='<h2 id="dialog-title">'+E(item.title)+'</h2>'+details+'<h3>Relazioni dirette</h3>'+(related?'<ul>'+related+'</ul>':paragraph('Nessuna relazione registrata.'))+
+ '<div class="actions">'+btn('Centra la mappa','network-focus',key,true)+btn('Apri nel registro','jump',key)+btn('Chiudi','cancel')+'</div>';
+ if(!modal.open)modal.showModal();
+ $('dialog-title').tabIndex=-1;
+ $('dialog-title').focus();
+}
+
 function renderOverview(c){
  const unresolved=c.claims.filter(x=>x.status==='Da verificare'||x.status==='Controversa'||x.doubts);
  const leads=c.leads.filter(x=>x.status!=='Chiusa');
@@ -396,7 +509,7 @@ function renderOverview(c){
  const list=(items,group,empty,annotation)=>items.length?'<ul class="panel-list">'+items.map(x=>'<li><span>'+refs(c,group,[x.id])+'</span>'+badge(annotation(x))+'</li>').join('')+'</ul>':paragraph(empty);
  const assessment=states.map(state=>({state,count:c.claims.filter(x=>x.status===state).length}));
  return '<section class="hero"><span class="context">Quadro di analisi'+(c.archived?' · Archiviato':'')+'</span><h1>'+E(c.title)+'</h1>'+paragraph(c.question||'Aggiungi la domanda da verificare nei dati del fascicolo.')+
- '<div class="actions">'+btn('Aggiungi fonte','edit','sources',true)+btn('Aggiungi affermazione','edit','claims')+btn('Modifica fascicolo','case-edit',c.id)+btn('Apri rapporto','go','report')+'</div></section>'+
+ '<div class="actions">'+btn('Aggiungi fonte','edit','sources',true)+btn('Aggiungi affermazione','edit','claims')+btn('Modifica fascicolo','case-edit',c.id)+btn('Mappa relazioni','go','network')+btn('Apri rapporto','go','report')+'</div></section>'+
  '<div class="metrics">'+metric(c.sources.length,'Fonti registrate','sources')+metric(roots.size,'Origini primarie distinte','sources')+metric(c.claims.length,'Affermazioni','claims')+metric(leads.length,'Piste aperte o in corso','leads').replace('data-action="go"','data-action="overview-filter"')+'</div>'+
  '<div class="grid"><section class="card"><h2>Stato delle affermazioni</h2><ul class="panel-list">'+assessment.map(x=>'<li><span>'+E(x.state)+'</span><code>'+x.count+'</code></li>').join('')+'</ul></section>'+
  '<section class="card"><h2>Valutazioni delle fonti</h2><ul class="panel-list"><li><span>Griglia Admiralty completa</span><code>'+(c.sources.length-unrated.length)+'</code></li><li><span>Da completare</span><code>'+unrated.length+'</code></li><li><span>Derivazioni registrate</span><code>'+c.sources.filter(x=>x.parent).length+'</code></li></ul>'+ (unrated.length?btn('Vedi fonti da valutare','unrated'):'')+'</section>'+
@@ -459,6 +572,7 @@ function render(focus=false){
  else{
   const title='<div class="no-print"><small>'+E(c.title)+(c.archived?' · Archiviato':'')+'</small><h1>'+sections[page]+'</h1></div>';
   if(page==='overview')body=renderOverview(c);
+  else if(page==='network')body=title+renderNetwork(c);
   else if(page==='report')body=renderReport(c);
   else if(page==='query')body=title+renderQuery(c);
   else if(page==='hypotheses')body=title+renderHypotheses(c);
@@ -650,6 +764,10 @@ function reportEdit(c){
  });
 }
 const actions={
+ 'network-node':openNetworkNode,
+ 'network-page':offset=>{networkState.offset=Number(offset);refreshNetwork();$('network-view').focus()},
+ 'network-focus':key=>{networkState.center=key;networkState.offset=0;close();render();$('network-view').focus()},
+ 'network-reset':()=>{networkState=makeNetworkState();render();$('network-search').focus()},
  go:go,open:id=>openCase(id,'overview'),resume:id=>openCase(id,'overview'),
  'clear-filters':()=>{filters[page]={};render();$('section-search').focus()},
  paginate:offset=>{filters[page].offset=Number(offset);refreshSection();$('section-items').querySelector('article')?.focus()},
@@ -692,6 +810,7 @@ document.addEventListener('click',event=>{
 });
 document.addEventListener('input',event=>{
  const t=event.target;
+ if(t.id==='network-search'){networkState.search=t.value;networkState.offset=0;refreshNetwork()}
  if(t.id==='search')searchArchive(t.value);
  if(t.id==='section-search'){
   filters[page].text=t.value;
@@ -712,6 +831,11 @@ document.addEventListener('toggle',event=>{
 },true);
 document.addEventListener('change',event=>{
  const t=event.target;
+ if(t.dataset.networkFilter){
+  networkState[t.dataset.networkFilter]=t.type==='checkbox'?t.checked:t.value;
+  networkState.offset=0;
+  refreshNetwork();
+ }
  if(t.dataset.filterKey){
   filters[page][t.dataset.filterKey]=t.value;
   filters[page].offset=0;
