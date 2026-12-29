@@ -79,7 +79,7 @@ const choice=(key,label,options,optional=false)=>input(key,label,'select',{optio
 const partDate=(key,label)=>input(key,label,'text',{placeholder:'AAAA, AAAA-MM o AAAA-MM-GG',date:true});
 const schema={
  case:[input('title','Titolo','text',{required:true}),input('question','Domanda di ricerca','textarea'),input('description','Descrizione','textarea'),input('tags','Tag separati da virgole')],
- sources:[input('title','Titolo','text',{required:true}),input('url','URL','url'),input('author','Autore o ente'),input('document','Tipo di documento'),partDate('published','Pubblicazione'),input('accessed','Consultazione','date'),choice('origin','Tipo di fonte',['Primaria','Secondaria','Origine incerta']),input('parent','Deriva da','ref',{collection:'sources'}),choice('reliability','Affidabilità Admiralty',A,true),choice('credibility','Credibilità Admiralty',C,true),input('archive','URL copia archiviata','url'),input('quote','Estratto','textarea'),input('notes','Note','textarea'),input('subjects','Soggetti','multi',{collection:'subjects'}),input('hash','Impronta SHA-256','hash')],
+ sources:[input('title','Titolo','text',{required:true}),input('url','URL','url'),input('author','Autore o ente'),input('document','Tipo di documento'),partDate('published','Pubblicazione'),input('accessed','Consultazione','date'),choice('origin','Tipo di fonte',['Primaria','Secondaria','Origine incerta']),input('parent','Deriva da','ref',{collection:'sources'}),input('webLinks','Collegamenti citati nella pagina','multi',{collection:'sources'}),choice('reliability','Affidabilità Admiralty',A,true),choice('credibility','Credibilità Admiralty',C,true),input('archive','URL copia archiviata','url'),input('quote','Estratto','textarea'),input('notes','Note','textarea'),input('subjects','Soggetti','multi',{collection:'subjects'}),input('hash','Impronta SHA-256','hash')],
  subjects:[input('title','Nome','text',{required:true}),choice('kind','Tipo',['Persona','Ente','Luogo']),input('role','Ruolo nella vicenda'),input('notes','Note','textarea')],
  claims:[input('title','Affermazione verificabile','textarea',{required:true}),choice('status','Stato',states),choice('confidence','Confidenza',['Bassa','Media','Alta'],true),input('reason','Motivazione','textarea'),input('doubts','Dubbi aperti','textarea'),input('subjects','Soggetti','multi',{collection:'subjects'}),input('links','Fonti per ruolo','roles')],
  hypotheses:[input('title','Ipotesi','text',{required:true}),input('notes','Note','textarea')],
@@ -218,13 +218,13 @@ function snapshotDelete(c,group,item){
  const update=(obj,key,value)=>{patches.push([obj,key,obj[key],value]);obj[key]=value};
  const applyRefs=(targetGroup,key,multi=false)=>{
   for(const row of c[targetGroup]){
-   if(multi&&row[key].includes(item.id))update(row,key,row[key].filter(id=>id!==item.id));
+   if(multi&&row[key]?.includes(item.id))update(row,key,row[key].filter(id=>id!==item.id));
    if(!multi&&row[key]===item.id)update(row,key,'');
   }
  };
  if(group==='sources'){
   for(const name of ['evidence','leads'])applyRefs(name,'source');
-  applyRefs('sources','parent');applyRefs('events','sources',true);
+  applyRefs('sources','parent');applyRefs('sources','webLinks',true);applyRefs('events','sources',true);
   for(const row of c.claims)if(row.links.some(x=>x.source===item.id))update(row,'links',row.links.filter(x=>x.source!==item.id));
  }
  if(group==='subjects')for(const name of ['sources','claims','events'])applyRefs(name,'subjects',true);
@@ -266,7 +266,7 @@ function graph(c){
 function sourceBody(c,s){
  return badge(s.origin)+badge(s.reliability||'Affidabilità non valutata')+badge(s.credibility||'Credibilità non valutata')+paragraph([s.author,s.document].filter(Boolean).join(' · '))+
  '<p>'+[s.published?'Pubblicazione '+s.published:'',s.accessed?'Consultazione '+s.accessed:''].filter(Boolean).map(E).join(' · ')+'</p>'+
- (s.parent?'<p>Deriva da '+refs(c,'sources',[s.parent])+'</p>':'')+paragraph(s.quote)+paragraph(s.notes)+hashText(s.hash)+
+ (s.parent?'<p>Deriva da '+refs(c,'sources',[s.parent])+'</p>':'')+paragraph(s.quote)+paragraph(s.notes)+(s.webLinks?.length?'<p>Collegamenti citati · '+refs(c,'sources',s.webLinks)+'</p>':'')+hashText(s.hash)+
  (s.subjects.length?'<p>Soggetti · '+refs(c,'subjects',s.subjects)+'</p>':'')+'<div class="actions">'+link(s.url)+link(s.archive,'Copia archiviata')+'</div>'+archiveLinks(s.url);
 }
 function subjectBody(c,s){
@@ -407,7 +407,7 @@ function renderHelp(){
 
 const networkGroups=['subjects','sources','claims','events'];
 const networkColors={subjects:'#bfacf9',sources:'#9dd8ff',claims:'#ffd38a',events:'#8ce2b5'};
-const networkRelations=['Soggetto collegato','Deriva da',...roles,'Documenta evento'];
+const networkRelations=['Soggetto collegato','Deriva da',...roles,'Documenta evento','Link presente nella pagina'];
 const networkPageSize=32;
 const networkCache=new WeakMap();
 const makeNetworkState=()=>({search:'',relation:'',connected:false,center:'',offset:0,...Object.fromEntries(networkGroups.map(group=>[group,true]))});
@@ -421,7 +421,10 @@ function networkData(c){
  const add=(a,b,label)=>{if(byKey.has(a)&&byKey.has(b))edges.push({a,b,label})};
  for(const {group,item,key} of nodes){
   for(const id of item.subjects||[])add('subjects|'+id,key,networkRelations[0]);
-  if(group==='sources'&&item.parent)add(key,'sources|'+item.parent,'Deriva da');
+  if(group==='sources'){
+   if(item.parent)add(key,'sources|'+item.parent,'Deriva da');
+   for(const id of item.webLinks||[])add(key,'sources|'+id,'Link presente nella pagina');
+  }
   if(group==='claims')for(const entry of item.links)add('sources|'+entry.source,key,entry.role);
   if(group==='events')for(const id of item.sources)add('sources|'+id,key,'Documenta evento');
  }
@@ -580,7 +583,7 @@ function renderWeb(c){
 function webPreview(draft){
  return '<section class="card"><span class="context">Anteprima · '+(draft.readerMode?'Jina Reader':'lettura diretta')+'</span><h2>'+E(draft.title)+'</h2>'+link(draft.url)+
  paragraph([draft.author,draft.published].filter(Boolean).join(' · '))+paragraph(draft.excerpt)+
- '<form id="web-import"><fieldset><legend>Estratti da verificare</legend>'+ (draft.snippets.length?draft.snippets.map((text,i)=>'<label class="check"><input type="checkbox" name="snippet" value="'+i+'">'+E(text)+'</label>').join(''):paragraph('Nessun estratto disponibile.'))+
+ '<form id="web-import"><label class="check"><input type="checkbox" id="web-select-all">Seleziona tutti gli estratti e i collegamenti</label><fieldset><legend>Estratti da verificare</legend>'+ (draft.snippets.length?draft.snippets.map((text,i)=>'<label class="check"><input type="checkbox" name="snippet" value="'+i+'">'+E(text)+'</label>').join(''):paragraph('Nessun estratto disponibile.'))+
  '</fieldset><fieldset><legend>Collegamenti citati da registrare</legend>'+(draft.references.length?draft.references.map((ref,i)=>'<label class="check"><input type="checkbox" name="reference" value="'+i+'">'+E(ref.title)+' · '+E(new URL(ref.url).hostname)+'</label>').join(''):paragraph('Nessun collegamento trovato.'))+
  '</fieldset><button type="submit" class="primary">Salva fonte e selezione</button></form></section>';
 }
@@ -624,7 +627,9 @@ function importWeb(form){
  const source=addSource(draft.title,draft.url,{author:draft.author,published:draft.published,quote:draft.excerpt,notes:'Acquisizione web · '+(draft.readerMode?'Jina Reader':'lettura diretta')});
  for(const index of fd.getAll('reference')){
   const ref=draft.references[index];
-  if(ref)addSource(ref.title,ref.url,{accessed:'',notes:'Collegamento trovato in '+draft.url+' · contenuto da consultare.'});
+  if(!ref)continue;
+  const target=addSource(ref.title,ref.url,{accessed:'',notes:'Contenuto da consultare.'});
+  if(target.id!==source.id)source.webLinks=[...new Set([...(source.webLinks||[]),target.id])];
  }
  for(const index of fd.getAll('snippet')){
   const title=draft.snippets[index];
@@ -782,6 +787,7 @@ function validateArchive(payload){
   if(group!=='case'){verify(idOK(row.id),path+' · identificativo');out.id=row.id}
   for(const f of schema[group]){
    let v=get(row,f.key);
+   if(group==='sources'&&f.key==='webLinks'&&v===undefined)v=[];
    if(old&&v===undefined)v=f.type==='roles'||f.type==='multi'?[]:f.type==='hash'?null:f.type==='select'&&!f.optional?f.options[0]:'';
    if(old&&group==='case'&&f.key==='tags'&&Array.isArray(v)&&v.every(s=>typeof s==='string'))v=v.join(', ');
    if(old&&group==='sources'&&['reliability','credibility'].includes(f.key)&&v!==''&&/^[A-F1-6]$/.test(String(v)))v=f.options.find(x=>x.startsWith(String(v)+' '))??v;
@@ -829,7 +835,7 @@ function validateArchive(payload){
   for(const group of collections)for(const item of c[group])for(const f of schema[group]){
    const v=item[f.key];
    if(f.type==='ref'&&v)verify(indexed[f.collection].has(v),path+' · collegamento mancante');
-   if(f.type==='multi')verify(v.every(id=>indexed[f.collection].has(id)),path+' · collegamenti mancanti');
+   if(f.type==='multi')verify(v.every(id=>indexed[f.collection].has(id)&&(f.key!=='webLinks'||id!==item.id)),path+' · collegamenti mancanti');
    if(f.type==='roles')verify(v.every(x=>indexed.sources.has(x.source)),path+' · fonte mancante');
   }
   const checked=new Set();
@@ -981,6 +987,13 @@ document.addEventListener('toggle',event=>{
 },true);
 document.addEventListener('change',event=>{
  const t=event.target;
+ if(t.id==='web-select-all')for(const box of t.form.querySelectorAll('[name="snippet"],[name="reference"]'))box.checked=t.checked;
+ if(t.name==='snippet'||t.name==='reference'){
+  const boxes=[...t.form.querySelectorAll('[name="snippet"],[name="reference"]')];
+  const all=$('web-select-all');
+  all.checked=boxes.every(box=>box.checked);
+  all.indeterminate=!all.checked&&boxes.some(box=>box.checked);
+ }
  if(t.dataset.networkFilter){
   networkState[t.dataset.networkFilter]=t.type==='checkbox'?t.checked:t.value;
   networkState.offset=0;
