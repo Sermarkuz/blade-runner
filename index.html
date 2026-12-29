@@ -263,7 +263,7 @@ function renderCases(c){
  const last=data.cases.find(x=>x.id===data.last);
  const list=[...data.cases].sort((a,b)=>b.updated.localeCompare(a.updated));
  const display=(archived)=>list.filter(x=>x.archived===archived).map(x=>'<article class="card"><h2>'+E(x.title)+'</h2>'+paragraph(x.question)+paragraph(x.description)+x.tags.split(',').filter(t=>t.trim()).map(t=>badge(t.trim())).join('')+'<p class="muted">Aggiornato <time>'+E(when(x.updated))+'</time></p><div class="actions">'+btn('Apri','open',x.id,true)+btn('Mappa','open-map',x.id)+btn('Modifica / rinomina','case-edit',x.id)+btn('Duplica','case-copy',x.id)+btn(x.archived?'Riapri':'Archivia','case-archive',x.id)+btn('Elimina','case-delete',x.id)+'</div></article>').join('');
- return '<section class="hero"><h1>Fascicoli</h1><p>Organizza le fonti, valuta le affermazioni e tieni traccia delle piste da verificare.</p><div class="actions">'+btn('Nuovo fascicolo','case-new','',true)+(last?btn('Riprendi '+last.title,'resume',last.id):'')+btn('Apri mappa dimostrativa','map-demo')+btn('Carica URL o profilo social','start-web')+'</div></section>'+ (last?'<div class="actions">'+btn('Mappa dell’ultimo fascicolo','open-map',last.id)+btn('Acquisisci URL nell’ultimo fascicolo','open-web',last.id)+'</div>':'')+(c?'<p>Fascicolo corrente <strong>'+E(c.title)+'</strong></p>':'')+'<label>Ricerca interna<input id="search" type="search" placeholder="Fonti, affermazioni, eventi e note"></label><div id="search-results" aria-live="polite"></div><h2>Recenti</h2>'+(display(false)||'<p class="muted">Nessun fascicolo attivo.</p>')+(list.some(x=>x.archived)?'<h2>Archiviati</h2>'+display(true):'');
+ return renderWeb(null)+'<div class="actions">'+btn('Nuovo fascicolo manuale','case-new')+(last?btn('Riprendi '+last.title,'resume',last.id):'')+'</div>'+ (last?'<div class="actions">'+btn('Mappa dell’ultimo fascicolo','open-map',last.id)+btn('Acquisisci URL nell’ultimo fascicolo','open-web',last.id)+'</div>':'')+(c?'<p>Fascicolo corrente <strong>'+E(c.title)+'</strong></p>':'')+'<label>Ricerca interna<input id="search" type="search" placeholder="Fonti, affermazioni, eventi e note"></label><div id="search-results" aria-live="polite"></div><h2>Recenti</h2>'+(display(false)||'<p class="muted">Nessun fascicolo attivo.</p>')+(list.some(x=>x.archived)?'<h2>Archiviati</h2>'+display(true):'');
 }
 function graph(c){
  if(!c.sources.length)return '';
@@ -608,7 +608,9 @@ function socialProfile(address){
  return {url:url.href,platform,account};
 }
 function registerUrl(form,intent){
- const c=current(), fd=new FormData(form), status=$('web-status');
+ const fd=new FormData(form), status=$('web-status');
+ const fromHome=page==='cases';
+ let c=fromHome?null:current();
  try{
   const address=publicAddress(fd.get('url'));
   const profile=socialProfile(address);
@@ -616,11 +618,18 @@ function registerUrl(form,intent){
   const url=profile?.url||address;
   const key=normalizedURL(url);
   const title=String(fd.get('label')||'').trim().slice(0,200)||(profile?profile.platform+' · '+profile.account:url);
-  const attached=find(c,'subjects',fd.get('subject'));
+  const attached=c?find(c,'subjects',fd.get('subject')):undefined;
   const placeName=String(fd.get('place')||'').trim();
   const activity=String(fd.get('activity')||'').trim();
   const date=String(fd.get('activity-date')||'').trim();
   if(date&&(!activity||!dateOK(date)))throw Error('Indica un’attività e una data valida (AAAA, AAAA-MM oppure AAAA-MM-GG).');
+  if(fromHome){
+   c=makeCase({title,question:'',description:'',tags:''});
+   data.cases.push(c);
+   active=c.id;data.last=c.id;
+   filterSubject='';queryDraft={};
+   for(const group of Object.keys(filters))filters[group]={};
+  }
   let source=c.sources.find(s=>safe(s.url)&&normalizedURL(socialProfile(safe(s.url))?.url||s.url)===key);
   if(!source){
    source={id:uid(),title,url,author:'',document:profile?'Profilo pubblico · '+profile.platform:'Pagina web',published:'',accessed:'',origin:'Origine incerta',parent:'',reliability:'',credibility:'',archive:'',quote:'',notes:'URL registrato. Contenuto e attribuzione da verificare.',subjects:[],webLinks:[],hash:null};
@@ -656,16 +665,16 @@ function registerUrl(form,intent){
 }
 
 function renderWeb(c){
- return '<section class="hero web-hero"><span class="context">Acquisizione web</span><h2>Da una pagina al fascicolo</h2><form id="web-form"><label>URL della pagina pubblica<input type="url" name="url" required placeholder="https://esempio.it/articolo"></label>'+
- '<div class="grid"><label>Nome della scheda, facoltativo<input name="label" maxlength="200"></label><label>Collega a un soggetto del fascicolo<select name="subject">'+options([['','Nessuno'],...c.subjects.map(x=>[x.id,x.title])],'')+'</select></label></div>'+
+ return '<section class="hero web-hero">'+(c?'<h2>Da una pagina al fascicolo</h2>':'<h1>Parti da un URL</h1><p>Incolla una pagina o un profilo pubblico. Blade Runner crea il fascicolo e apre la mappa sul primo nodo.</p>')+'<form id="web-form"><label>URL della pagina pubblica<input type="url" name="url" required placeholder="https://esempio.it/articolo"></label>'+
+ '<div class="grid"><label>Nome della scheda, facoltativo<input name="label" maxlength="200"></label>'+(c?'<label>Collega a un soggetto del fascicolo<select name="subject">'+options([['','Nessuno'],...c.subjects.map(x=>[x.id,x.title])],'')+'</select></label>':'')+'</div>'+
  '<fieldset><legend>Riferimenti geografici e attività</legend><div class="grid">'+
  '<label>Luogo, città o Paese<input name="place" maxlength="160" placeholder="Es. Bolzano, Italia"></label>'+
  '<label>Data dell’attività, facoltativa<input name="activity-date" maxlength="10" inputmode="numeric" placeholder="AAAA, AAAA-MM o AAAA-MM-GG"></label>'+
  '<label class="wide">Attività da verificare<textarea name="activity" maxlength="400" placeholder="Es. Presentazione pubblica del progetto"></textarea></label></div></fieldset>'+
  '<div class="actions"><button type="submit" name="intent" value="map" class="primary">Porta URL nella mappa</button><button type="submit" name="intent" value="social">Carica profilo social</button></div>'+
  '<p class="muted">Profili pubblici supportati da LinkedIn, Instagram, Facebook, X, TikTok, YouTube, Threads, Bluesky e Telegram.</p>'+
- '<details><summary>Estrai anche testo e link della pagina</summary><label class="check"><input type="checkbox" name="reader">Usa Jina Reader se il sito impedisce la lettura diretta</label><small>Con questa opzione l’URL può essere inviato a Jina AI. Usa soltanto indirizzi pubblici.</small>'+
- '<div class="actions"><button type="submit" name="intent" value="analyze">Analizza pagina</button></div></details></form></section><div id="web-status" role="status"></div><div id="web-preview"></div>';
+ (c?'<details><summary>Estrai anche testo e link della pagina</summary><label class="check"><input type="checkbox" name="reader">Usa Jina Reader se il sito impedisce la lettura diretta</label><small>Con questa opzione l’URL può essere inviato a Jina AI. Usa soltanto indirizzi pubblici.</small>'+
+ '<div class="actions"><button type="submit" name="intent" value="analyze">Analizza pagina</button></div></details>':'')+'</form></section><div id="web-status" role="status"></div><div id="web-preview"></div>';
 }
 function webPreview(draft){
  return '<section class="card"><span class="context">Anteprima · '+(draft.readerMode?'Jina Reader':'lettura diretta')+'</span><h2>'+E(draft.title)+'</h2>'+link(draft.url)+
@@ -962,25 +971,6 @@ function importDialog(){
    },'Importa');
  },'Valida file');
 }
-function demo(){
- const c=makeCase({title:'Esempio fittizio · Archivio comunale',question:'Il nuovo archivio comunale ha aperto al pubblico il 12 maggio?',description:'Scenario interamente inventato per provare l’app.',tags:'fittizio, collaudo'});
- const subject={id:uid(),title:'Archivio comunale (fittizio)',kind:'Ente',role:'Sede dell’apertura',notes:''};c.subjects.push(subject);
- const source=(title,quote,origin,parent='',index=1)=>({id:uid(),title,url:'',author:'Scenario fittizio',document:'Documento dimostrativo',published:'2026-05',accessed:'2026-05-15',origin,parent,reliability:A[index],credibility:C[index],archive:'',quote,notes:'',subjects:[subject.id],hash:null});
- const release=source('Comunicato del Comune','Apertura annunciata per il 12 maggio.','Primaria');
- const articleA=source('Articolo A','Riprende la data annunciata.','Secondaria',release.id,2);
- const articleB=source('Articolo B','Riprende la stessa data.','Secondaria',release.id,2);
- const notice=source('Avviso al pubblico','L’apertura del 12 maggio è rinviata.','Primaria','',0);
- c.sources.push(release,articleA,articleB,notice);
- const claim={id:uid(),title:'Il pubblico ha potuto accedere all’archivio il 12 maggio.',status:'Smentita',confidence:'Media',reason:'L’avviso di rinvio smentisce l’apertura annunciata dal comunicato. I due articoli risalgono al medesimo annuncio.',doubts:'Manca una verifica diretta degli accessi.',subjects:[subject.id],links:[{source:release.id,role:roles[2]},{source:articleA.id,role:roles[2]},{source:articleB.id,role:roles[2]},{source:notice.id,role:roles[1]}]};
- c.claims.push(claim);
- const h1={id:uid(),title:'Apertura regolare il 12 maggio',notes:''},h2={id:uid(),title:'Apertura rinviata',notes:''};c.hypotheses.push(h1,h2);
- const e1={id:uid(),title:'Avviso di rinvio',source:notice.id,claim:claim.id,notes:''},e2={id:uid(),title:'Annuncio precedente',source:release.id,claim:claim.id,notes:''};c.evidence.push(e1,e2);
- c.matrix={[e1.id+'|'+h1.id]:'Incoerente',[e1.id+'|'+h2.id]:'Coerente',[e2.id+'|'+h1.id]:'Coerente',[e2.id+'|'+h2.id]:'Neutro'};
- c.events.push({id:uid(),title:'Apertura annunciata',date:'2026-05-12',published:'2026-05',accessed:'2026-05-15',status:'Annunciato',sources:[release.id],subjects:[subject.id],notes:'Data prevista nel comunicato.'});
- c.leads.push({id:uid(),title:'Verificare il registro degli accessi',status:'Aperta',claim:claim.id,source:notice.id,notes:'Chiedere conferma al responsabile dell’archivio.'});
- c.summary='Nel fascicolo fittizio l’avviso di rinvio contraddice l’annuncio iniziale. Resta da verificare la data del primo accesso effettivo.';
- data.cases.push(c);log(c,'Creato esempio fittizio');openCase(c.id,'overview');
-}
 function searchArchive(value){
  const normalized=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
  const terms=normalized(value.trim()).split(/\s+/).filter(Boolean);
@@ -997,14 +987,8 @@ function reportEdit(c){
  });
 }
 const actions={
- 'start-web':()=>{const last=data.cases.find(c=>c.id===data.last);if(last)openCase(last.id,'web');else editCase(null,'web')},
  'open-map':id=>openCase(id,'network'),
  'open-web':id=>openCase(id,'web'),
- 'map-demo':()=>{
-  const example=data.cases.find(c=>c.title==='Esempio fittizio · Archivio comunale'&&c.tags==='fittizio, collaudo'&&c.sources.length>=4);
-  if(example)openCase(example.id,'network');
-  else {demo();go('network')}
- },
  'network-node':openNetworkNode,
  'network-page':offset=>{networkState.offset=Number(offset);refreshNetwork();$('network-view').focus()},
  'network-focus':key=>{networkState.center=key;networkState.offset=0;close();render();$('network-view').focus()},
@@ -1030,7 +1014,7 @@ const actions={
  undo:()=>{const restore=undo;undo=null;restore?.();render()},
  jump:key=>jump(...key.split('|')),
  'search-jump':key=>{const [id,group,item]=key.split('|');openCase(id,group==='evidence'?'hypotheses':group);jump(group,item)},
- demo, cancel:close, 'report-edit':()=>reportEdit(current()),
+ cancel:close, 'report-edit':()=>reportEdit(current()),
  'report-txt':()=>download('rapporto-blade-runner.txt',reportText(current(),false),'text/plain;charset=utf-8'),
  'report-md':()=>download('rapporto-blade-runner.md',reportText(current(),true),'text/markdown;charset=utf-8'),
  print:()=>window.print(),
