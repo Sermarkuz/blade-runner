@@ -42,6 +42,13 @@ button,input,textarea,select{background:#171a1e;border-color:#3d444d}
 .network-node[aria-current] rect{stroke-width:4}
 .network-columns{font:650 15px system-ui,sans-serif}
 @media print{.network-viewport{max-height:none;overflow:visible}.network-viewport svg{min-width:0}}
+
+.hero{background:radial-gradient(ellipse at 90% 5%,#182c37 0,transparent 58%),linear-gradient(120deg,#14191e,#0d1014);border-color:#34434e}
+.web-hero h2{font-size:clamp(1.7rem,4vw,2.7rem)}
+.web-hero form{max-width:64ch}
+#web-status:not(:empty){padding:.55rem .8rem;border-left:3px solid var(--blue);background:#121c24}
+.network-viewport{background-color:#0a1016;background-image:linear-gradient(#1b283340 1px,transparent 1px),linear-gradient(90deg,#1b283340 1px,transparent 1px);background-size:22px 22px}
+.network-edge{stroke:#8da8bb}
 </style>
 </head><body>
 <header><div class="brand"><span class="brand-mark" aria-hidden="true">⌖</span>Blade Runner <small>OSINT</small></div><div id="status" class="status" role="status">Apertura archivio…</div></header>
@@ -64,8 +71,8 @@ const A=['A — Completamente affidabile','B — Generalmente affidabile','C —
 const C=['1 — Confermata da altre fonti','2 — Probabilmente vera','3 — Possibilmente vera','4 — Dubbia','5 — Improbabile','6 — Credibilità non giudicabile'];
 const roles=['Sostiene','Contraddice','Fornisce contesto'];
 const states=['Da verificare','Confermata','Controversa','Smentita'];
-const sections={cases:'Fascicoli',overview:'Quadro di analisi',network:'Mappa relazioni',query:'Ricerca guidata',sources:'Fonti',subjects:'Soggetti',claims:'Affermazioni',hypotheses:'Ipotesi',events:'Cronologia',leads:'Piste',report:'Rapporto',activity:'Attività',data:'Archivio dati',help:'Aiuto'};
-const navIcons={cases:'▤',overview:'◫',network:'◇',query:'⌕',sources:'▱',subjects:'◎',claims:'✓',hypotheses:'⎇',events:'◷',leads:'↗',report:'▧',activity:'≡',data:'▣',help:'?'};
+const sections={cases:'Fascicoli',overview:'Quadro di analisi',network:'Mappa relazioni',web:'Acquisizione web',query:'Ricerca guidata',sources:'Fonti',subjects:'Soggetti',claims:'Affermazioni',hypotheses:'Ipotesi',events:'Cronologia',leads:'Piste',report:'Rapporto',activity:'Attività',data:'Archivio dati',help:'Aiuto'};
+const navIcons={cases:'▤',overview:'◫',network:'◇',web:'↧',query:'⌕',sources:'▱',subjects:'◎',claims:'✓',hypotheses:'⎇',events:'◷',leads:'↗',report:'▧',activity:'≡',data:'▣',help:'?'};
 const singular={sources:'fonte',subjects:'soggetto',claims:'affermazione',hypotheses:'ipotesi',events:'evento',leads:'pista',evidence:'elemento di prova',queries:'query'};
 const input=(key,label,type='text',extra={})=>({key,label,type,...extra});
 const choice=(key,label,options,optional=false)=>input(key,label,'select',{options,optional});
@@ -178,11 +185,11 @@ function archiveLinks(url){
  const address=safe(url).split('#')[0], encoded=encodeURIComponent(address);
  return '<div class="actions">'+link('https://web.archive.org/web/*/'+address,'Wayback · Cerca')+link('https://web.archive.org/save/'+address,'Wayback · Salva')+link('https://archive.today/'+address,'archive.today · Cerca')+link('https://archive.today/?run=1&url='+encoded,'archive.today · Salva')+'</div>';
 }
-function editCase(c){
+function editCase(c,destination='overview'){
  formTitle(c?'Modifica fascicolo':'Nuovo fascicolo',fields('case',c||{},c),fd=>{
   const values=readFields('case',fd);
   if(c){Object.assign(c,values);change(c,'Dati del fascicolo aggiornati');close();render();return}
-  const created=makeCase(values);data.cases.push(created);log(created,'Fascicolo creato');close();openCase(created.id,'overview');
+  const created=makeCase(values);data.cases.push(created);log(created,'Fascicolo creato');close();openCase(created.id,destination);
  });
 }
 function editItem(group,id){
@@ -246,8 +253,8 @@ function card(group,item,body){
 function renderCases(c){
  const last=data.cases.find(x=>x.id===data.last);
  const list=[...data.cases].sort((a,b)=>b.updated.localeCompare(a.updated));
- const display=(archived)=>list.filter(x=>x.archived===archived).map(x=>'<article class="card"><h2>'+E(x.title)+'</h2>'+paragraph(x.question)+paragraph(x.description)+x.tags.split(',').filter(t=>t.trim()).map(t=>badge(t.trim())).join('')+'<p class="muted">Aggiornato <time>'+E(when(x.updated))+'</time></p><div class="actions">'+btn('Apri','open',x.id,true)+btn('Modifica / rinomina','case-edit',x.id)+btn('Duplica','case-copy',x.id)+btn(x.archived?'Riapri':'Archivia','case-archive',x.id)+btn('Elimina','case-delete',x.id)+'</div></article>').join('');
- return '<section class="hero"><h1>Fascicoli</h1><p>Organizza le fonti, valuta le affermazioni e tieni traccia delle piste da verificare.</p><div class="actions">'+btn('Nuovo fascicolo','case-new','',true)+(last?btn('Riprendi '+last.title,'resume',last.id):'')+btn('Carica esempio fittizio','demo')+'</div></section>'+(c?'<p>Fascicolo corrente <strong>'+E(c.title)+'</strong></p>':'')+'<label>Ricerca interna<input id="search" type="search" placeholder="Fonti, affermazioni, eventi e note"></label><div id="search-results" aria-live="polite"></div><h2>Recenti</h2>'+(display(false)||'<p class="muted">Nessun fascicolo attivo.</p>')+(list.some(x=>x.archived)?'<h2>Archiviati</h2>'+display(true):'');
+ const display=(archived)=>list.filter(x=>x.archived===archived).map(x=>'<article class="card"><h2>'+E(x.title)+'</h2>'+paragraph(x.question)+paragraph(x.description)+x.tags.split(',').filter(t=>t.trim()).map(t=>badge(t.trim())).join('')+'<p class="muted">Aggiornato <time>'+E(when(x.updated))+'</time></p><div class="actions">'+btn('Apri','open',x.id,true)+btn('Mappa','open-map',x.id)+btn('Modifica / rinomina','case-edit',x.id)+btn('Duplica','case-copy',x.id)+btn(x.archived?'Riapri':'Archivia','case-archive',x.id)+btn('Elimina','case-delete',x.id)+'</div></article>').join('');
+ return '<section class="hero"><h1>Fascicoli</h1><p>Organizza le fonti, valuta le affermazioni e tieni traccia delle piste da verificare.</p><div class="actions">'+btn('Nuovo fascicolo','case-new','',true)+(last?btn('Riprendi '+last.title,'resume',last.id):'')+btn('Apri mappa dimostrativa','map-demo')+btn('Analizza un URL','start-web')+'</div></section>'+ (last?'<div class="actions">'+btn('Mappa dell’ultimo fascicolo','open-map',last.id)+btn('Acquisisci URL nell’ultimo fascicolo','open-web',last.id)+'</div>':'')+(c?'<p>Fascicolo corrente <strong>'+E(c.title)+'</strong></p>':'')+'<label>Ricerca interna<input id="search" type="search" placeholder="Fonti, affermazioni, eventi e note"></label><div id="search-results" aria-live="polite"></div><h2>Recenti</h2>'+(display(false)||'<p class="muted">Nessun fascicolo attivo.</p>')+(list.some(x=>x.archived)?'<h2>Archiviati</h2>'+display(true):'');
 }
 function graph(c){
  if(!c.sources.length)return '';
@@ -402,9 +409,12 @@ const networkGroups=['subjects','sources','claims','events'];
 const networkColors={subjects:'#bfacf9',sources:'#9dd8ff',claims:'#ffd38a',events:'#8ce2b5'};
 const networkRelations=['Soggetto collegato','Deriva da',...roles,'Documenta evento'];
 const networkPageSize=32;
+const networkCache=new WeakMap();
 const makeNetworkState=()=>({search:'',relation:'',connected:false,center:'',offset:0,...Object.fromEntries(networkGroups.map(group=>[group,true]))});
 let networkState=makeNetworkState();
 function networkData(c){
+ const cached=networkCache.get(c);
+ if(cached?.revision===revision)return cached.data;
  const nodes=networkGroups.flatMap(group=>c[group].map(item=>({group,item,key:group+'|'+item.id})));
  const byKey=new Map(nodes.map(node=>[node.key,node]));
  const edges=[];
@@ -415,7 +425,9 @@ function networkData(c){
   if(group==='claims')for(const entry of item.links)add('sources|'+entry.source,key,entry.role);
   if(group==='events')for(const id of item.sources)add('sources|'+id,key,'Documenta evento');
  }
- return {nodes,byKey,edges};
+ const graph={nodes,byKey,edges};
+ networkCache.set(c,{revision,data:graph});
+ return graph;
 }
 function renderNetwork(c){
  const state=networkState;
@@ -450,7 +462,7 @@ function networkView(c){
   const linked=new Set(links.flatMap(e=>[e.a,e.b]));
   eligible=eligible.filter(n=>linked.has(n.key));
  }
- if(!eligible.length)return paragraph('Nessun nodo corrisponde ai filtri.');
+ if(!eligible.length)return (nodes.length?paragraph('Nessun nodo corrisponde ai filtri.'):'<section class="card"><h2>Il fascicolo è ancora vuoto</h2><div class="actions">'+btn('Acquisisci da URL','go','web',true)+btn('Aggiungi fonte','edit','sources')+'</div></section>');
  state.offset=Math.min(state.offset,Math.floor((eligible.length-1)/networkPageSize)*networkPageSize);
  const shown=eligible.slice(state.offset,state.offset+networkPageSize);
  if(state.center&&state.offset&&!shown.some(n=>n.key===state.center)){
@@ -500,6 +512,133 @@ function openNetworkNode(key){
  $('dialog-title').focus();
 }
 
+let webDraft=null, webRun=0;
+function publicAddress(value){
+ const normalized=safe(value);
+ if(!normalized)throw Error('Inserisci un indirizzo HTTP o HTTPS completo.');
+ const u=new URL(normalized);
+ if(!u.hostname.includes('.')||/^(?:\d+(?:\.\d+){3})$/.test(u.hostname)||/\.(?:local|internal|localhost|test|invalid)$/.test(u.hostname)||u.port)
+  throw Error('Usa un dominio pubblico senza porta personalizzata.');
+ u.hash='';
+ return u.href;
+}
+async function boundedText(response){
+ if(!response.ok)throw Error('Risposta HTTP '+response.status+'.');
+ const reader=response.body.getReader(), decoder=new TextDecoder();
+ let output='', size=0;
+ try{
+  while(true){
+   const {done,value}=await reader.read();
+   if(done)return output+decoder.decode();
+   size+=value.byteLength;
+   if(size>2500000)throw Error('La pagina supera il limite di 2,5 MB.');
+   output+=decoder.decode(value,{stream:true});
+  }
+ }finally{reader.cancel().catch(()=>{});}
+}
+function parseWebPage(raw,url,readerMode){
+ const clean=value=>String(value||'').replace(/\s+/g,' ').trim();
+ let title='',description='',author='',published='', paragraphs=[], links=[];
+ if(readerMode){
+  const metadata=key=>raw.match(new RegExp('^'+key+': *(.*)$','mi'))?.[1]||'';
+  title=metadata('Title');published=metadata('Published Time');
+  const body=raw.split(/^Markdown Content:\s*$/m).slice(1).join('\n')||raw;
+  paragraphs=body.split(/\n+/).map(clean).filter(line=>line.length>=55&&!/^[#!>|]/.test(line));
+  links=Array.from(body.matchAll(/(?<!!)\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g),m=>[m[1],m[2]]);
+ }else{
+  const template=document.createElement('template');template.innerHTML=raw;
+  const doc=template.content;
+  const meta=selector=>doc.querySelector(selector)?.getAttribute('content')||'';
+  title=meta('meta[property="og:title"]')||doc.querySelector('title, h1')?.textContent;
+  author=meta('meta[name="author"], meta[property="article:author"]');
+  published=meta('meta[property="article:published_time"]');
+  description=meta('meta[name="description"], meta[property="og:description"]');
+  const mainContent=doc.querySelector('article, main')||doc;
+  paragraphs=Array.from(mainContent.querySelectorAll('p'),node=>clean(node.textContent)).filter(line=>line.length>=45);
+  links=Array.from(mainContent.querySelectorAll('a[href]'),node=>[clean(node.textContent),node.getAttribute('href')]);
+ }
+ const date=String(published).slice(0,10);
+ const seen=new Set([normalizedURL(url)]);
+ const references=[];
+ for(const [label,address] of links){
+  if(references.length>=16)break;
+  if(!clean(label))continue;
+  try{
+   const resolved=normalizedURL(publicAddress(new URL(address,url).href));
+   if(seen.has(resolved))continue;
+   seen.add(resolved);references.push({title:clean(label).slice(0,180),url:resolved});
+  }catch{}
+ }
+ return {url,title:clean(title||new URL(url).hostname).slice(0,240),author:clean(author).slice(0,180),published:dateOK(date)?date:'',
+  excerpt:clean(description||paragraphs[0]).slice(0,800),snippets:[...new Set(paragraphs)].slice(0,6).map(x=>x.slice(0,400)),references,readerMode};
+}
+function renderWeb(c){
+ return '<section class="hero web-hero"><span class="context">Acquisizione web</span><h2>Da una pagina al fascicolo</h2><form id="web-form"><label>URL della pagina pubblica<input type="url" name="url" required placeholder="https://esempio.it/articolo"></label>'+
+ '<label class="check"><input type="checkbox" name="reader">Usa Jina Reader se il sito impedisce la lettura diretta</label><small>Con questa opzione l’URL può essere inviato a Jina AI. Usa soltanto indirizzi pubblici.</small>'+
+ '<div class="actions"><button type="submit" class="primary">Analizza pagina</button></div></form></section><div id="web-status" role="status"></div><div id="web-preview"></div>';
+}
+function webPreview(draft){
+ return '<section class="card"><span class="context">Anteprima · '+(draft.readerMode?'Jina Reader':'lettura diretta')+'</span><h2>'+E(draft.title)+'</h2>'+link(draft.url)+
+ paragraph([draft.author,draft.published].filter(Boolean).join(' · '))+paragraph(draft.excerpt)+
+ '<form id="web-import"><fieldset><legend>Estratti da verificare</legend>'+ (draft.snippets.length?draft.snippets.map((text,i)=>'<label class="check"><input type="checkbox" name="snippet" value="'+i+'">'+E(text)+'</label>').join(''):paragraph('Nessun estratto disponibile.'))+
+ '</fieldset><fieldset><legend>Collegamenti citati da registrare</legend>'+(draft.references.length?draft.references.map((ref,i)=>'<label class="check"><input type="checkbox" name="reference" value="'+i+'">'+E(ref.title)+' · '+E(new URL(ref.url).hostname)+'</label>').join(''):paragraph('Nessun collegamento trovato.'))+
+ '</fieldset><button type="submit" class="primary">Salva fonte e selezione</button></form></section>';
+}
+async function analyzeWeb(form){
+ const status=$('web-status'), output=$('web-preview'), turn=++webRun;
+ const fd=new FormData(form), button=form.querySelector('button');
+ webDraft=null;output.replaceChildren();button.disabled=true;
+ status.textContent='Lettura della pagina…';
+ try{
+  const url=publicAddress(fd.get('url'));
+  const opts={credentials:'omit',referrerPolicy:'no-referrer'};
+  let raw, readerMode=false, finalUrl=url;
+  try{
+   const response=await fetch(url,{...opts,signal:AbortSignal.timeout(9000)});
+   if(!/html|text\/plain/i.test(response.headers.get('content-type')||''))throw Error('Formato non supportato direttamente.');
+   finalUrl=publicAddress(response.url||url);raw=await boundedText(response);
+  }catch(error){
+   if(!fd.has('reader'))throw Error('Lettura diretta non riuscita. Puoi provare con Jina Reader se la pagina è pubblica.');
+   status.textContent='Lettura tramite Jina Reader…';
+   const response=await fetch('https://r.jina.ai/'+url,{...opts,signal:AbortSignal.timeout(25000)});
+   raw=await boundedText(response);readerMode=true;
+  }
+  if(turn!==webRun||!form.isConnected)return;
+  webDraft=parseWebPage(raw,finalUrl,readerMode);
+  if(!webDraft.excerpt&&!webDraft.snippets.length&&!webDraft.references.length)throw Error('La pagina non ha restituito contenuti utilizzabili.');
+  output.innerHTML=webPreview(webDraft);
+  status.textContent='Controlla i dati estratti prima di salvarli.';
+ }catch(error){if(form.isConnected)status.textContent=error.message||'La pagina non è raggiungibile.'}
+ finally{button.disabled=false;}
+}
+function importWeb(form){
+ const c=current(), draft=webDraft, fd=new FormData(form);
+ if(!c||!draft)return;
+ const existing=new Map(c.sources.filter(s=>safe(s.url)).map(s=>[normalizedURL(s.url),s]));
+ function addSource(title,url,extra={}){
+  const key=normalizedURL(url);
+  if(existing.has(key))return existing.get(key);
+  const source={id:uid(),title,url,author:'',document:'Pagina web',published:'',accessed:now().slice(0,10),origin:'Origine incerta',parent:'',reliability:'',credibility:'',archive:'',quote:'',notes:'',subjects:[],hash:null,...extra};
+  c.sources.push(source);existing.set(key,source);return source;
+ }
+ const source=addSource(draft.title,draft.url,{author:draft.author,published:draft.published,quote:draft.excerpt,notes:'Acquisizione web · '+(draft.readerMode?'Jina Reader':'lettura diretta')});
+ for(const index of fd.getAll('reference')){
+  const ref=draft.references[index];
+  if(ref)addSource(ref.title,ref.url,{accessed:'',notes:'Collegamento trovato in '+draft.url+' · contenuto da consultare.'});
+ }
+ for(const index of fd.getAll('snippet')){
+  const title=draft.snippets[index];
+  if(title&&!c.claims.some(a=>a.title===title&&a.links.some(x=>x.source===source.id)))
+   c.claims.push({id:uid(),title,status:'Da verificare',confidence:'',reason:'Estratto automatico della pagina. Da controllare nel suo contesto.',doubts:'',subjects:[],links:[{source:source.id,role:'Fornisce contesto'}]});
+ }
+ recordIndexes.delete(c.sources);recordIndexes.delete(c.claims);
+ change(c,'Acquisizione web · '+source.title);
+ webDraft=null;message('Acquisizione salvata. Gli estratti selezionati sono da verificare.');
+ networkState=makeNetworkState();
+ networkState.center='sources|'+source.id;
+ go('network');
+}
+
 function renderOverview(c){
  const unresolved=c.claims.filter(x=>x.status==='Da verificare'||x.status==='Controversa'||x.doubts);
  const leads=c.leads.filter(x=>x.status!=='Chiusa');
@@ -509,7 +648,7 @@ function renderOverview(c){
  const list=(items,group,empty,annotation)=>items.length?'<ul class="panel-list">'+items.map(x=>'<li><span>'+refs(c,group,[x.id])+'</span>'+badge(annotation(x))+'</li>').join('')+'</ul>':paragraph(empty);
  const assessment=states.map(state=>({state,count:c.claims.filter(x=>x.status===state).length}));
  return '<section class="hero"><span class="context">Quadro di analisi'+(c.archived?' · Archiviato':'')+'</span><h1>'+E(c.title)+'</h1>'+paragraph(c.question||'Aggiungi la domanda da verificare nei dati del fascicolo.')+
- '<div class="actions">'+btn('Aggiungi fonte','edit','sources',true)+btn('Aggiungi affermazione','edit','claims')+btn('Modifica fascicolo','case-edit',c.id)+btn('Mappa relazioni','go','network')+btn('Apri rapporto','go','report')+'</div></section>'+
+ '<div class="actions">'+btn('Aggiungi fonte','edit','sources',true)+btn('Aggiungi affermazione','edit','claims')+btn('Modifica fascicolo','case-edit',c.id)+btn('Mappa relazioni','go','network')+btn('Acquisisci da URL','go','web')+btn('Apri rapporto','go','report')+'</div></section>'+
  '<div class="metrics">'+metric(c.sources.length,'Fonti registrate','sources')+metric(roots.size,'Origini primarie distinte','sources')+metric(c.claims.length,'Affermazioni','claims')+metric(leads.length,'Piste aperte o in corso','leads').replace('data-action="go"','data-action="overview-filter"')+'</div>'+
  '<div class="grid"><section class="card"><h2>Stato delle affermazioni</h2><ul class="panel-list">'+assessment.map(x=>'<li><span>'+E(x.state)+'</span><code>'+x.count+'</code></li>').join('')+'</ul></section>'+
  '<section class="card"><h2>Valutazioni delle fonti</h2><ul class="panel-list"><li><span>Griglia Admiralty completa</span><code>'+(c.sources.length-unrated.length)+'</code></li><li><span>Da completare</span><code>'+unrated.length+'</code></li><li><span>Derivazioni registrate</span><code>'+c.sources.filter(x=>x.parent).length+'</code></li></ul>'+ (unrated.length?btn('Vedi fonti da valutare','unrated'):'')+'</section>'+
@@ -573,6 +712,7 @@ function render(focus=false){
   const title='<div class="no-print"><small>'+E(c.title)+(c.archived?' · Archiviato':'')+'</small><h1>'+sections[page]+'</h1></div>';
   if(page==='overview')body=renderOverview(c);
   else if(page==='network')body=title+renderNetwork(c);
+  else if(page==='web')body=title+renderWeb(c);
   else if(page==='report')body=renderReport(c);
   else if(page==='query')body=title+renderQuery(c);
   else if(page==='hypotheses')body=title+renderHypotheses(c);
@@ -764,6 +904,14 @@ function reportEdit(c){
  });
 }
 const actions={
+ 'start-web':()=>{const last=data.cases.find(c=>c.id===data.last);if(last)openCase(last.id,'web');else editCase(null,'web')},
+ 'open-map':id=>openCase(id,'network'),
+ 'open-web':id=>openCase(id,'web'),
+ 'map-demo':()=>{
+  const example=data.cases.find(c=>c.title==='Esempio fittizio · Archivio comunale'&&c.tags==='fittizio, collaudo'&&c.sources.length>=4);
+  if(example)openCase(example.id,'network');
+  else {demo();go('network')}
+ },
  'network-node':openNetworkNode,
  'network-page':offset=>{networkState.offset=Number(offset);refreshNetwork();$('network-view').focus()},
  'network-focus':key=>{networkState.center=key;networkState.offset=0;close();render();$('network-view').focus()},
@@ -822,6 +970,8 @@ document.addEventListener('input',event=>{
  }
 });
 document.addEventListener('submit',event=>{
+ if(event.target.id==='web-form'){event.preventDefault();analyzeWeb(event.target)}
+ if(event.target.id==='web-import'){event.preventDefault();importWeb(event.target)}
  if(event.target.id==='query-form'){event.preventDefault();try{recordQuery();render();message('Query salvata.')}catch(error){message(error.message)}}
 });
 document.addEventListener('toggle',event=>{
