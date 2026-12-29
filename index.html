@@ -279,7 +279,7 @@ function sourceBody(c,s){
  (s.subjects.length?'<p>Soggetti · '+refs(c,'subjects',s.subjects)+'</p>':'')+'<div class="actions">'+link(s.url)+link(s.archive,'Copia archiviata')+'</div>'+archiveLinks(s.url);
 }
 function subjectBody(c,s){
- return badge(s.kind)+paragraph(s.role)+paragraph(s.notes)+['sources','claims','events'].map(k=>'<p>'+sections[k]+' · '+(refs(c,k,c[k].filter(x=>x.subjects.includes(s.id)).map(x=>x.id))||'—')+'</p>').join('');
+ return badge(s.kind)+paragraph(s.role)+paragraph(s.notes)+(s.kind==='Luogo'?'<p>'+link('https://www.openstreetmap.org/search?query='+encodeURIComponent(s.title),'Cerca il luogo su OpenStreetMap')+'</p>':'')+['sources','claims','events'].map(k=>'<p>'+sections[k]+' · '+(refs(c,k,c[k].filter(x=>x.subjects.includes(s.id)).map(x=>x.id))||'—')+'</p>').join('');
 }
 function claimBody(c,a){
  const inconsistencies=[];
@@ -617,17 +617,40 @@ function registerUrl(form,intent){
   const key=normalizedURL(url);
   const title=String(fd.get('label')||'').trim().slice(0,200)||(profile?profile.platform+' · '+profile.account:url);
   const attached=find(c,'subjects',fd.get('subject'));
+  const placeName=String(fd.get('place')||'').trim();
+  const activity=String(fd.get('activity')||'').trim();
+  const date=String(fd.get('activity-date')||'').trim();
+  if(date&&(!activity||!dateOK(date)))throw Error('Indica un’attività e una data valida (AAAA, AAAA-MM oppure AAAA-MM-GG).');
   let source=c.sources.find(s=>safe(s.url)&&normalizedURL(socialProfile(safe(s.url))?.url||s.url)===key);
   if(!source){
    source={id:uid(),title,url,author:'',document:profile?'Profilo pubblico · '+profile.platform:'Pagina web',published:'',accessed:'',origin:'Origine incerta',parent:'',reliability:'',credibility:'',archive:'',quote:'',notes:'URL registrato. Contenuto e attribuzione da verificare.',subjects:[],webLinks:[],hash:null};
    c.sources.push(source);
    recordIndexes.delete(c.sources);
   }
-  if(attached&&!source.subjects.includes(attached.id))source.subjects.push(attached.id);
+  let place;
+  if(placeName){
+   place=c.subjects.find(x=>x.kind==='Luogo'&&x.title.toLocaleLowerCase('it')===placeName.toLocaleLowerCase('it'));
+   if(!place){
+    place={id:uid(),title:placeName,kind:'Luogo',role:'Riferimento geografico',notes:'Luogo indicato durante la registrazione della fonte.'};
+    c.subjects.push(place);
+    recordIndexes.delete(c.subjects);
+   }
+  }
+  const subjectIds=[...new Set([attached?.id,place?.id].filter(Boolean))];
+  source.subjects=[...new Set([...source.subjects,...subjectIds])];
+  if(activity){
+   let event=c.events.find(e=>e.title===activity&&e.date===date&&e.sources.includes(source.id));
+   if(!event){
+    event={id:uid(),title:activity,date,published:'',accessed:'',status:'Incerto',sources:[source.id],subjects:[],notes:'Attività annotata durante la registrazione della fonte, da verificare.'};
+    c.events.push(event);
+    recordIndexes.delete(c.events);
+   }
+   event.subjects=[...new Set([...event.subjects,...subjectIds])];
+  }
   change(c,'URL registrato nella mappa · '+source.title);
   networkState=makeNetworkState();
   networkState.center='sources|'+source.id;
-  message('Nodo aperto nella mappa.');
+  message(placeName||activity?'Fonte e riferimenti registrati nella mappa.':'Nodo aperto nella mappa.');
   go('network');
  }catch(error){status.textContent=error.message}
 }
@@ -635,6 +658,10 @@ function registerUrl(form,intent){
 function renderWeb(c){
  return '<section class="hero web-hero"><span class="context">Acquisizione web</span><h2>Da una pagina al fascicolo</h2><form id="web-form"><label>URL della pagina pubblica<input type="url" name="url" required placeholder="https://esempio.it/articolo"></label>'+
  '<div class="grid"><label>Nome della scheda, facoltativo<input name="label" maxlength="200"></label><label>Collega a un soggetto del fascicolo<select name="subject">'+options([['','Nessuno'],...c.subjects.map(x=>[x.id,x.title])],'')+'</select></label></div>'+
+ '<fieldset><legend>Riferimenti geografici e attività</legend><div class="grid">'+
+ '<label>Luogo, città o Paese<input name="place" maxlength="160" placeholder="Es. Bolzano, Italia"></label>'+
+ '<label>Data dell’attività, facoltativa<input name="activity-date" maxlength="10" inputmode="numeric" placeholder="AAAA, AAAA-MM o AAAA-MM-GG"></label>'+
+ '<label class="wide">Attività da verificare<textarea name="activity" maxlength="400" placeholder="Es. Presentazione pubblica del progetto"></textarea></label></div></fieldset>'+
  '<div class="actions"><button type="submit" name="intent" value="map" class="primary">Porta URL nella mappa</button><button type="submit" name="intent" value="social">Carica profilo social</button></div>'+
  '<p class="muted">Profili pubblici supportati da LinkedIn, Instagram, Facebook, X, TikTok, YouTube, Threads, Bluesky e Telegram.</p>'+
  '<details><summary>Estrai anche testo e link della pagina</summary><label class="check"><input type="checkbox" name="reader">Usa Jina Reader se il sito impedisce la lettura diretta</label><small>Con questa opzione l’URL può essere inviato a Jina AI. Usa soltanto indirizzi pubblici.</small>'+
