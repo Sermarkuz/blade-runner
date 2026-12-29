@@ -259,9 +259,17 @@ function independent(c,links){
 function card(group,item,body){
  return '<article class="card" tabindex="-1" id="'+E(rowId(group,item.id))+'"><h2>'+E(item.title)+'</h2>'+body+'<div class="actions">'+btn('Modifica','edit',group+'|'+item.id)+btn('Elimina','delete',group+'|'+item.id)+'</div></article>';
 }
+function userCases(){
+ return data.cases.filter(c=>!(
+  c.title==='Esempio fittizio · Archivio comunale' &&
+  c.tags==='fittizio, collaudo' &&
+  c.description==='Scenario interamente inventato per provare l’app.'
+ ));
+}
 function renderCases(c){
- const last=data.cases.find(x=>x.id===data.last);
- const list=[...data.cases].sort((a,b)=>b.updated.localeCompare(a.updated));
+ const cases=userCases();
+ const last=cases.find(x=>x.id===data.last);
+ const list=cases.sort((a,b)=>b.updated.localeCompare(a.updated));
  const display=(archived)=>list.filter(x=>x.archived===archived).map(x=>'<article class="card"><h2>'+E(x.title)+'</h2>'+paragraph(x.question)+paragraph(x.description)+x.tags.split(',').filter(t=>t.trim()).map(t=>badge(t.trim())).join('')+'<p class="muted">Aggiornato <time>'+E(when(x.updated))+'</time></p><div class="actions">'+btn('Apri','open',x.id,true)+btn('Mappa','open-map',x.id)+btn('Modifica / rinomina','case-edit',x.id)+btn('Duplica','case-copy',x.id)+btn(x.archived?'Riapri':'Archivia','case-archive',x.id)+btn('Elimina','case-delete',x.id)+'</div></article>').join('');
  return renderWeb(null)+'<div class="actions">'+btn('Nuovo fascicolo manuale','case-new')+(last?btn('Riprendi '+last.title,'resume',last.id):'')+'</div>'+ (last?'<div class="actions">'+btn('Mappa dell’ultimo fascicolo','open-map',last.id)+btn('Acquisisci URL nell’ultimo fascicolo','open-web',last.id)+'</div>':'')+(c?'<p>Fascicolo corrente <strong>'+E(c.title)+'</strong></p>':'')+'<label>Ricerca interna<input id="search" type="search" placeholder="Fonti, affermazioni, eventi e note"></label><div id="search-results" aria-live="polite"></div><h2>Recenti</h2>'+(display(false)||'<p class="muted">Nessun fascicolo attivo.</p>')+(list.some(x=>x.archived)?'<h2>Archiviati</h2>'+display(true):'');
 }
@@ -976,7 +984,7 @@ function searchArchive(value){
  const terms=normalized(value.trim()).split(/\s+/).filter(Boolean);
  const results=$('search-results');
  if(!terms.length){results.innerHTML='';return}
- const found=data.cases.flatMap(c=>['sources','claims','events','subjects','leads','hypotheses','evidence'].flatMap(group=>c[group].filter(item=>{
+ const found=userCases().flatMap(c=>['sources','claims','events','subjects','leads','hypotheses','evidence'].flatMap(group=>c[group].filter(item=>{
   const text=normalized(Object.values(item).filter(v=>typeof v==='string').join(' '));return terms.every(term=>text.includes(term));
  }).map(item=>({c,group,item}))));
  results.innerHTML='<p>'+found.length+' risultati'+(found.length>50?' · primi 50, affina la ricerca per restringere':'')+'</p>'+found.slice(0,50).map(({c,group,item})=>'<div class="actions">'+btn(item.title,'search-jump',c.id+'|'+group+'|'+item.id)+' <small>'+E(c.title+' · '+singular[group])+'</small></div>').join('');
